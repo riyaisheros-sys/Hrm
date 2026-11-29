@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Calculator, FileText, Pencil, Plus, Settings2, Trash2, History } from 'lucide-react'
+import { Calculator, Eye, FileText, Pencil, Plus, Settings2, Trash2, History } from 'lucide-react'
 import {
   parseComponents,
   useAddAdjustment,
@@ -11,11 +11,12 @@ import {
   useComputeSalary,
   useSalaryProfile,
   useSalaryRun,
+  usePayDetails,
+  useSlipNames,
   canEditRuns,
   isManualRun,
   threeQuarterDays,
   usePayslipTemplates,
-  useSavePayslipTemplate,
   useUpsertSalaryProfile,
   type FnfSettlement,
   type PayslipTemplate,
@@ -26,7 +27,10 @@ import {
 import { SalaryCalculation, SundayHolidaySwitch } from './SalaryCalculation'
 import { rupees } from './money'
 import { EditPayslipModal, PayslipHistoryModal } from './EditPayslip'
-import { downloadPayslip } from './payslipPdf'
+import { downloadPayslip, previewPayslip, type PayslipInput } from './payslipPdf'
+import { PayslipTemplateModal } from './PayslipTemplateModal'
+import { PayDetailsModal } from './PayDetailsModal'
+import { usePeople } from '@/lib/people'
 import { generateLetterPdf } from '@/lib/pdfLetter'
 import { useUsers } from '@/features/admin/users/hooks'
 import { useProfile } from '@/features/rbac/profile-context'
@@ -39,7 +43,6 @@ import { Label } from '@/components/ui/Label'
 import { Select } from '@/components/ui/Select'
 import { Badge } from '@/components/ui/Badge'
 import { Modal } from '@/components/ui/Modal'
-import { Textarea } from '@/components/ui/Textarea'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 
 function currentMonth() {
@@ -74,6 +77,29 @@ export function SalaryAdminPage() {
   const { data: savedRun } = useSalaryRun(effectiveUser || null, month)
   const run: SalaryRun | null = savedRun ?? null
 
+  const { data: payInfo, isLoading: payLoading } = usePayDetails(effectiveUser || null)
+  const { data: salaryProfile, isLoading: profileLoading } = useSalaryProfile(effectiveUser || null)
+  const { data: names } = useSlipNames()
+  const { data: people = [] } = usePeople()
+  const [payModal, setPayModal] = useState(false)
+  const slipReady = !payLoading && !profileLoading && !!names
+  const slip = (r: SalaryRun, template: PayslipInput['template'] = selectedTemplate): PayslipInput => {
+    const user = users.find((u) => u.id === effectiveUser)
+    const person = people.find((p) => p.id === effectiveUser)
+    return {
+      run: r,
+      employee: {
+        name: user?.full_name || user?.email || 'Employee',
+        code: user?.employee_code,
+        designation: person?.designation,
+        department: user?.department_id ? names?.departments.get(user.department_id) : null,
+      },
+      pay: payInfo?.details,
+      components: parseComponents(salaryProfile?.components),
+      companyName: names?.company,
+      template,
+    }
+  }
   const [editRun, setEditRun] = useState(false)
   const [historyRun, setHistoryRun] = useState(false)
   const [confirmReplace, setConfirmReplace] = useState(false)
@@ -293,26 +319,43 @@ export function SalaryAdminPage() {
                 </dl>
                 <SalaryCalculation run={run} />
                 <div className="mt-4">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    data-testid="download-payslip"
-                    onClick={() => {
-                      const person = users.find((u) => u.id === effectiveUser)
-                      void downloadPayslip({
-                        run,
-                        employee: {
-                          name: person?.full_name || person?.email || 'Employee',
-                          code: person?.employee_code,
-                        },
-                        template: selectedTemplate,
-                      }).catch((err) =>
-                        toast.error('Could not create the slip', (err as Error).message),
-                      )
-                    }}
-                  >
-                    <FileText className="size-4" /> Download payslip
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      data-testid="download-payslip"
+                      disabled={!slipReady}
+                      onClick={() =>
+                        void downloadPayslip(slip(run)).catch((err) =>
+                          toast.error('Could not create the slip', (err as Error).message),
+                        )
+                      }
+                    >
+                      <FileText className="size-4" /> Download payslip
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      data-testid="preview-payslip"
+                      disabled={!slipReady}
+                      onClick={() =>
+                        void previewPayslip(slip(run)).catch((err) =>
+                          toast.error('Could not create the slip', (err as Error).message),
+                        )
+                      }
+                    >
+                      <Eye className="size-4" /> Preview
+                    </Button>
+                    {canEditRun && payInfo?.supported && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        data-testid="edit-pay-details"
+                        onClick={() => setPayModal(true)}
+                      >
+                        <Pencil className="size-4" /> Bank &amp; ID details
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
@@ -321,6 +364,14 @@ export function SalaryAdminPage() {
       </div>
 
       <FnfSection canManage={canManage} />
+      {payModal && (
+        <PayDetailsModal
+          userId={effectiveUser}
+          name={users.find((u) => u.id === effectiveUser)?.full_name ?? 'Employee'}
+          details={payInfo?.details ?? null}
+          onClose={() => setPayModal(false)}
+        />
+      )}
       {editRun && run && <EditPayslipModal run={run} onClose={() => setEditRun(false)} />}
       {historyRun && run && <PayslipHistoryModal run={run} onClose={() => setHistoryRun(false)} />}
       {confirmReplace && (
@@ -342,6 +393,16 @@ export function SalaryAdminPage() {
       {templateModal && (
         <PayslipTemplateModal
           existing={templateModal === 'new' ? null : templateModal}
+          supportsSettings={payslipTemplates.some((t) => 'settings' in t)}
+          companyName={names?.company ?? ''}
+          onPreview={
+            run && slipReady
+              ? (template) =>
+                  void previewPayslip(slip(run, template)).catch((err) =>
+                    toast.error('Could not create the preview', (err as Error).message),
+                  )
+              : undefined
+          }
           onClose={() => setTemplateModal(null)}
         />
       )}
@@ -373,115 +434,6 @@ export function SalaryAdminPage() {
         />
       )}
     </div>
-  )
-}
-
-function PayslipTemplateModal({
-  existing,
-  onClose,
-}: {
-  existing: PayslipTemplate | null
-  onClose: () => void
-}) {
-  const save = useSavePayslipTemplate()
-  const toast = useToast()
-  const [name, setName] = useState(existing?.name ?? '')
-  const [letterhead, setLetterhead] = useState(existing?.letterhead ?? '')
-  const [logoUrl, setLogoUrl] = useState(existing?.logo_url ?? '')
-  const [footer, setFooter] = useState(existing?.footer ?? '')
-  const [body, setBody] = useState(
-    existing?.body_template ??
-      'Pay period: {{month}}\nGross: {{gross}}\nNet: {{net}}\nEarnings: {{earnings}}\nDeductions: {{deductions}}',
-  )
-  // New templates become the default (as before). The current default stays
-  // default — pick another template as default to change it.
-  const [isDefault, setIsDefault] = useState(existing ? existing.is_default : true)
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={existing ? 'Edit payslip template' : 'New payslip template'}
-      testid="payslip-template-modal"
-    >
-      <form
-        className="space-y-3"
-        onSubmit={(event) => {
-          event.preventDefault()
-          save.mutate(
-            {
-              id: existing?.id,
-              name,
-              letterhead,
-              logo_url: logoUrl || null,
-              body_template: body,
-              footer: footer || null,
-              is_default: isDefault,
-            },
-            {
-              onSuccess: () => {
-                toast.success('Payslip template saved')
-                onClose()
-              },
-              onError: (error) => toast.error('Save failed', (error as Error).message),
-            },
-          )
-        }}
-      >
-        <div>
-          <Label>Template name</Label>
-          <Input
-            data-testid="payslip-template-name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            required
-          />
-        </div>
-        <div>
-          <Label>Letterhead / company name</Label>
-          <Input value={letterhead} onChange={(event) => setLetterhead(event.target.value)} />
-        </div>
-        <div>
-          <Label>Logo URL</Label>
-          <Input
-            type="url"
-            value={logoUrl}
-            onChange={(event) => setLogoUrl(event.target.value)}
-            placeholder="https://…/logo.png"
-          />
-        </div>
-        <div>
-          <Label>Customized format</Label>
-          <Textarea
-            rows={6}
-            value={body}
-            onChange={(event) => setBody(event.target.value)}
-            required
-          />
-        </div>
-        <div>
-          <Label>Footer</Label>
-          <Input value={footer} onChange={(event) => setFooter(event.target.value)} />
-        </div>
-        <label className="flex items-center gap-2 text-sm text-slate-700">
-          <input
-            type="checkbox"
-            data-testid="payslip-template-default"
-            checked={isDefault}
-            disabled={!!existing?.is_default}
-            onChange={(event) => setIsDefault(event.target.checked)}
-          />
-          Use as the default template
-        </label>
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" data-testid="save-payslip-template" loading={save.isPending}>
-            Save template
-          </Button>
-        </div>
-      </form>
-    </Modal>
   )
 }
 

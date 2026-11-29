@@ -273,6 +273,71 @@ export function useComputeSalary() {
   })
 }
 
+/** Private pay details printed on the slip. */
+export interface PayDetails {
+  user_id: string
+  date_of_joining: string | null
+  pan: string | null
+  uan: string | null
+  pf_no: string | null
+  esi_no: string | null
+  bank_name: string | null
+  bank_account: string | null
+  ifsc: string | null
+}
+const payDetails = () => supabase.from('employee_pay_details' as 'assets')
+
+/** `supported` is false until the payslip-format database update is applied. */
+export function usePayDetails(userId: string | null) {
+  return useQuery({
+    queryKey: ['pay-details', userId],
+    enabled: !!userId,
+    queryFn: async () => {
+      const { data, error } = await payDetails()
+        .select('*')
+        .eq('user_id' as 'id', userId!)
+        .maybeSingle()
+      if (error) {
+        if (['42P01', 'PGRST205'].includes(error.code)) return { supported: false, details: null }
+        throw error
+      }
+      return { supported: true, details: data as unknown as PayDetails | null }
+    },
+  })
+}
+
+export function useSavePayDetails() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: PayDetails) => {
+      const { data, error } = await payDetails()
+        .upsert(input as never, { onConflict: 'user_id' })
+        .select('user_id' as 'id')
+      if (error) throw error
+      if (!data?.length) throw new Error('Not allowed to change pay details')
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['pay-details'] }),
+  })
+}
+
+/** Company and department names for the slip. */
+export function useSlipNames() {
+  return useQuery({
+    queryKey: ['slip-names'],
+    staleTime: 300_000,
+    queryFn: async () => {
+      const [companies, departments] = await Promise.all([
+        supabase.from('companies').select('name').order('created_at').limit(1),
+        supabase.from('departments').select('id,name'),
+      ])
+      return {
+        company: companies.data?.[0]?.name ?? '',
+        departments: new Map((departments.data ?? []).map((d) => [d.id, d.name])),
+      }
+    },
+  })
+}
+
 /** Columns added on 30 Nov, not in the generated types yet. */
 export const isManualRun = (run: SalaryRun) =>
   !!(run as unknown as { is_manual?: boolean }).is_manual

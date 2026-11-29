@@ -1,14 +1,22 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
-import { isManualRun, threeQuarterDays, type SalaryRun } from './hooks'
+import { isManualRun, threeQuarterDays, type PayDetails, type SalaryComponent, type SalaryRun } from './hooks'
+import { formatDate } from '@/lib/format'
+import {
+  earningLines,
+  lopDays,
+  maskAccount,
+  payslipSettings,
+  PAYSLIP_FIELDS,
+  rupeesInWords,
+} from './payslipData'
 
-/** Whole rupees with Indian grouping — the same rule as the screens. */
-const inr = (value: unknown) =>
-  `Rs. ${Math.round(Number(value ?? 0) || 0).toLocaleString('en-IN')}`
 const num = (value: unknown) => Number(value ?? 0) || 0
+/** Whole rupees with Indian grouping; the column heading carries the unit. */
+const amt = (value: unknown) => Math.round(num(value)).toLocaleString('en-IN')
 
 /** The body a template starts with; the slip's tables already say all of it. */
-const DEFAULT_BODY =
+export const DEFAULT_BODY =
   'Pay period: {{month}}\nGross: {{gross}}\nNet: {{net}}\nEarnings: {{earnings}}\nDeductions: {{deductions}}'
 
 const MONTHS = [
@@ -20,7 +28,7 @@ export const monthName = (periodMonth: string) => {
   return `${MONTHS[(m || 1) - 1]} ${y}`
 }
 
-async function toDataUrl(url: string): Promise<string | null> {
+async function loadLogo(url: string): Promise<string | null> {
   try {
     const blob = await fetch(url).then((r) => r.blob())
     return await new Promise<string>((resolve, reject) => {
@@ -34,168 +42,291 @@ async function toDataUrl(url: string): Promise<string | null> {
   }
 }
 
-/**
- * A structured salary slip: employee, paid days, earnings, deductions, net,
- * and how the base was worked out. Uses the payslip template's letterhead,
- * logo and footer when one is given.
- */
-export async function downloadPayslip(input: {
+export interface PayslipInput {
   run: SalaryRun
-  employee: { name: string; code?: string | null; email?: string | null }
+  employee: {
+    name: string
+    code?: string | null
+    designation?: string | null
+    department?: string | null
+  }
+  pay?: PayDetails | null
+  components?: SalaryComponent[]
+  companyName?: string | null
   template?: {
     letterhead?: string | null
     logo_url?: string | null
     footer?: string | null
     body_template?: string | null
+    settings?: unknown
   } | null
-}) {
-  const { run, employee, template } = input
-  const b = (run.breakdown ?? {}) as Record<string, unknown>
-  const month = monthName(String(run.period_month))
-  const doc = new jsPDF()
-  const brand: [number, number, number] = [67, 56, 202]
+}
 
-  let y = 16
-  if (template?.logo_url) {
-    const logo = await toDataUrl(template.logo_url)
-    if (logo) {
-      doc.addImage(logo, 14, 10, 28, 18)
-      y = 34
+type Table = { lastAutoTable: { finalY: number } }
+const endOf = (doc: jsPDF) => (doc as unknown as Table).lastAutoTable.finalY
+
+/**
+ * The standard corporate salary slip: company header, employee summary,
+ * earnings (monthly and earned) beside deductions, net pay in figures and
+ * words. Which fields and sections show comes from the payslip template.
+ */
+export async function buildPayslip(input: PayslipInput): Promise<jsPDF> {
+  const { run, employee, template, pay } = input
+  const b = (run.breakdown ?? {}) as Record<string, unknown>
+  const cfg = payslipSettings(template?.settings, input.companyName ?? '')
+  const month = monthName(String(run.period_month))
+  const accent = [1, 3, 5].map((i) => parseInt(cfg.accent.slice(i, i + 2), 16)) as [number, number, number]
+  const line: [number, number, number] = [203, 213, 225]
+  const L = 14
+  const R = 196
+  const doc = new jsPDF()
+
+  // Header -------------------------------------------------------------------
+  let x = L
+  const logo = template?.logo_url ? await loadLogo(template.logo_url) : null
+  if (logo) {
+    try {
+      const p = doc.getImageProperties(logo)
+      const k = Math.min(30 / p.width, 18 / p.height)
+      doc.addImage(logo, L, 12, p.width * k, p.height * k)
+      x = L + p.width * k + 5
+    } catch {
+      // not an image the PDF can hold: leave the logo out
     }
   }
-  if (template?.letterhead) {
-    doc.setFontSize(10)
-    doc.setTextColor(80)
-    doc.text(template.letterhead, 196, 16, { align: 'right' })
+  doc.setFont('helvetica', 'bold').setFontSize(14).setTextColor(15, 23, 42)
+  const nameLines = (
+    doc.splitTextToSize(cfg.company_name || 'Salary Slip', R - 46 - x) as string[]
+  ).slice(0, 2)
+  doc.text(nameLines, x, 18)
+  doc.setFont('helvetica', 'normal').setFontSize(8.5).setTextColor(100)
+  let hy = 23 + (nameLines.length - 1) * 5.5
+  const tagline = template?.letterhead?.trim()
+  const address = [
+    ...(tagline && !/^salary slip$/i.test(tagline) ? [tagline] : []),
+    ...cfg.company_address.split('\n'),
+  ]
+    .map((v) => v.trim())
+    .filter(Boolean)
+  for (const part of doc.splitTextToSize(address.join('\n'), R - 46 - x) as string[]) {
+    if (!part || hy > 44) continue
+    doc.text(part, x, hy)
+    hy += 4
   }
-  doc.setTextColor(20)
-  doc.setFontSize(16)
-  doc.text(`Salary Slip - ${month}`, 14, y)
-  y += 4
+  doc.setFontSize(8.5).setTextColor(100).text('Payslip for the month of', R, 17, { align: 'right' })
+  doc.setFont('helvetica', 'bold').setFontSize(12).setTextColor(...accent)
+  doc.text(month, R, 23, { align: 'right' })
+  let y = Math.max(hy, 33)
+  doc.setDrawColor(...accent).setLineWidth(0.6).line(L, y, R, y)
 
-  autoTable(doc, {
-    startY: y + 2,
-    theme: 'plain',
-    styles: { fontSize: 10, cellPadding: 1.5 },
-    columnStyles: { 0: { textColor: 110, cellWidth: 40 }, 2: { textColor: 110, cellWidth: 40 } },
-    body: [
-      ['Employee', employee.name, 'Pay period', month],
-      ['Employee code', employee.code || '—', 'Status', String(run.status ?? 'finalized')],
-    ],
-  })
-
-  const paidDays = [
-    ['Present days', String(num(run.present_days))],
-    ['Quarter leave (3/4 paid)', String(threeQuarterDays(run))],
-    ['Half days', String(num(run.half_days))],
-    ['Quarter days (1/4 paid)', String(num(run.quarter_days))],
-    ['Paid leave', String(num(run.paid_leave_days))],
-    ['Sundays paid', String(num(b.sundays))],
-    ['Holidays paid', String(num(b.holidays))],
-    ['Absent days', String(num(run.absent_days))],
-    ['Total paid days', String(num(b.paidUnits))],
+  // Employee summary -----------------------------------------------------------
+  const value: Record<string, string | null | undefined> = {
+    code: employee.code,
+    designation: employee.designation,
+    department: employee.department,
+    date_of_joining: pay?.date_of_joining ? formatDate(pay.date_of_joining) : null,
+    pan: pay?.pan,
+    uan: pay?.uan,
+    pf_no: pay?.pf_no,
+    esi_no: pay?.esi_no,
+    bank_name: pay?.bank_name,
+    bank_account: pay?.bank_account
+      ? cfg.sections.mask_account
+        ? maskAccount(pay.bank_account)
+        : pay.bank_account
+      : null,
+    ifsc: pay?.ifsc,
+  }
+  const complete = !b.countedUpTo || Number(String(b.countedUpTo).slice(8, 10)) === num(b.daysInMonth)
+  const lop = lopDays(b)
+  const facts: Array<[string, string]> = [
+    ['Employee name', employee.name],
+    ...PAYSLIP_FIELDS.filter(([key]) => cfg.fields[key]).map(
+      ([key, label]) => [label, value[key] || '-'] as [string, string],
+    ),
+    ...(num(b.daysInMonth) ? [['Days in month', String(b.dayBasis === 'fixed_30' ? 30 : num(b.daysInMonth))] as [string, string]] : []),
+    [complete ? 'Paid days' : `Paid days (to ${formatDate(String(b.countedUpTo))})`, String(num(b.paidUnits))],
+    ...(lop === null ? [] : [['Loss of pay days', String(lop)] as [string, string]]),
   ]
-  const after = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY
+  const half = Math.ceil(facts.length / 2)
   autoTable(doc, {
-    startY: after + 6,
-    head: [['Attendance', 'Days']],
-    body: paidDays,
-    headStyles: { fillColor: brand },
-    styles: { fontSize: 9.5 },
-    columnStyles: { 1: { halign: 'right' } },
-    margin: { left: 14, right: 110 },
+    startY: y + 4,
+    margin: { left: L, right: 14 },
+    theme: 'grid',
+    styles: { fontSize: 9, cellPadding: 1.8, lineColor: line, lineWidth: 0.1, textColor: 30 },
+    columnStyles: {
+      0: { cellWidth: 38, textColor: 100 },
+      1: { cellWidth: 53, fontStyle: 'bold' },
+      2: { cellWidth: 38, textColor: 100 },
+      3: { cellWidth: 53, fontStyle: 'bold' },
+    },
+    body: Array.from({ length: half }, (_, i) => [
+      ...facts[i],
+      ...(facts[i + half] ?? ['', '']),
+    ]),
   })
-  const leftEnd = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY
 
-  const earnings = [
-    ['Base earned', inr(run.base_earned)],
-    ['Overtime', inr(run.overtime_pay)],
-    ['Incentives', inr(run.incentives)],
-    ['Increments', inr(run.increments)],
-  ]
-  const deductions = [
-    ['Penalties', inr(run.penalties)],
-    ['PF', inr(run.pf)],
-    ['ESIC', inr(run.esic)],
-    ['Professional tax', inr(run.professional_tax)],
-    ['TDS', inr(run.tds)],
-  ]
+  // Earnings beside deductions -----------------------------------------------------
+  const earnings = earningLines({
+    baseEarned: num(run.base_earned),
+    monthlySalary: num(b.monthlyCtc),
+    components: input.components ?? [],
+    overtime: num(run.overtime_pay),
+    incentives: num(run.incentives),
+    increments: num(run.increments),
+  })
+  const deductions = (
+    [
+      ['Provident fund (PF)', run.pf],
+      ['ESIC', run.esic],
+      ['Professional tax', run.professional_tax],
+      ['Income tax (TDS)', run.tds],
+      ['Penalties', run.penalties],
+    ] as Array<[string, unknown]>
+  ).filter(([, v]) => Math.round(num(v)) !== 0)
+  const totalDeductions = deductions.reduce((s, [, v]) => s + Math.round(num(v)), 0)
+  const showMonthly = cfg.sections.monthly_column && earnings.some((e) => e.monthly !== null)
+  const rows = Math.max(earnings.length, deductions.length, 4)
+  const top = endOf(doc) + 5
+  const tableStyle = {
+    theme: 'grid' as const,
+    startY: top,
+    styles: { fontSize: 9, cellPadding: 1.9, lineColor: line, lineWidth: 0.1, textColor: 30 },
+    headStyles: { fillColor: accent, textColor: 255, fontStyle: 'bold' as const },
+    footStyles: { fillColor: [241, 245, 249] as [number, number, number], textColor: 20, fontStyle: 'bold' as const },
+  }
+  const right = { halign: 'right' as const }
+  const pageBefore = doc.getNumberOfPages()
   autoTable(doc, {
-    startY: after + 6,
-    head: [['Earnings', 'Amount']],
-    body: [...earnings, [{ content: 'Gross', styles: { fontStyle: 'bold' } }, { content: inr(run.gross), styles: { fontStyle: 'bold' } }]],
-    headStyles: { fillColor: [5, 150, 105] },
-    styles: { fontSize: 9.5 },
-    columnStyles: { 1: { halign: 'right' } },
-    margin: { left: 106, right: 14 },
+    ...tableStyle,
+    margin: { left: L, right: 91 },
+    head: [['Earnings', ...(showMonthly ? [{ content: 'Monthly (Rs.)', styles: right }] : []), { content: 'Earned (Rs.)', styles: right }]],
+    body: Array.from({ length: rows }, (_, i) => {
+      const e = earnings[i]
+      return [e?.label ?? ' ', ...(showMonthly ? [e?.monthly != null ? amt(e.monthly) : ''] : []), e ? amt(e.earned) : '']
+    }),
+    foot: [['Gross earnings', ...(showMonthly ? [''] : []), { content: amt(run.gross), styles: right }]],
+    columnStyles: showMonthly ? { 1: right, 2: right } : { 1: right },
   })
-  const earnEnd = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY
+  const leftEnd = endOf(doc)
+  doc.setPage(pageBefore)
   autoTable(doc, {
-    startY: earnEnd + 4,
-    head: [['Deductions', 'Amount']],
-    body: deductions,
-    headStyles: { fillColor: [220, 38, 38] },
-    styles: { fontSize: 9.5 },
-    columnStyles: { 1: { halign: 'right' } },
-    margin: { left: 106, right: 14 },
+    ...tableStyle,
+    margin: { left: 119, right: 14 },
+    head: [['Deductions', { content: 'Amount (Rs.)', styles: right }]],
+    body: Array.from({ length: rows }, (_, i) =>
+      deductions[i] ? [deductions[i][0], amt(deductions[i][1])] : [' ', ''],
+    ),
+    foot: [['Total deductions', { content: amt(totalDeductions), styles: right }]],
+    columnStyles: { 1: right },
   })
-  const dedEnd = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY
+  y = Math.max(leftEnd, endOf(doc)) + 6
+  const room = (need: number) => {
+    if (y + need > 272) {
+      doc.addPage()
+      y = 20
+    }
+  }
 
-  let yNet = Math.max(leftEnd, dedEnd) + 10
-  doc.setFillColor(236, 253, 245)
-  doc.roundedRect(14, yNet - 6, 182, 12, 2, 2, 'F')
-  doc.setFontSize(12)
-  doc.setTextColor(6, 95, 70)
-  doc.text('Net pay', 18, yNet + 1.5)
-  doc.text(inr(run.net), 192, yNet + 1.5, { align: 'right' })
-  doc.setTextColor(60)
+  // Net pay ----------------------------------------------------------------------
+  room(20)
+  const boxH = cfg.sections.words ? 17 : 11
+  doc.setFillColor(248, 250, 252).setDrawColor(...accent).setLineWidth(0.4).rect(L, y, R - L, boxH, 'FD')
+  doc.setFont('helvetica', 'bold').setFontSize(11).setTextColor(15, 23, 42)
+  doc.text('Net pay (gross earnings - total deductions)', L + 4, y + 7)
+  doc.setFontSize(13).setTextColor(...accent).text(`Rs. ${amt(run.net)}`, R - 4, y + 7, { align: 'right' })
+  if (cfg.sections.words) {
+    doc.setFont('helvetica', 'italic').setFontSize(9).setTextColor(80)
+    doc.text(rupeesInWords(num(run.net)), L + 4, y + 13)
+  }
+  y += boxH + 6
 
-  yNet += 14
-  // The template's own wording ("Customize format"), when it was customised.
+  if (cfg.sections.attendance) {
+    room(16)
+    const cells: Array<[string, string]> = [
+      ['Present', String(num(run.present_days))],
+      ['Quarter leave', String(threeQuarterDays(run))],
+      ['Half day', String(num(run.half_days))],
+      ['Quarter day', String(num(run.quarter_days))],
+      ['Paid leave', String(num(run.paid_leave_days))],
+      ['Sundays', String(num(b.sundays))],
+      ['Holidays', String(num(b.holidays))],
+    ]
+    autoTable(doc, {
+      startY: y,
+      margin: { left: L, right: 14 },
+      theme: 'grid',
+      styles: { fontSize: 8.5, cellPadding: 1.6, halign: 'center', lineColor: line, lineWidth: 0.1, textColor: 30 },
+      headStyles: { fillColor: [241, 245, 249], textColor: 90, fontStyle: 'normal' },
+      head: [cells.map(([k]) => k)],
+      body: [cells.map(([, v]) => v)],
+    })
+    y = endOf(doc) + 7
+  }
+
+  const paragraph = (text: string) => {
+    doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(70)
+    for (const part of doc.splitTextToSize(text, R - L) as string[]) {
+      room(5)
+      doc.text(part, L, y)
+      y += 4.6
+    }
+    y += 2
+  }
+  // The template's own wording, when it was customised.
   const custom = template?.body_template?.trim()
   if (custom && custom !== DEFAULT_BODY) {
-    const text = custom
-      .replaceAll('{{month}}', month)
-      .replaceAll('{{gross}}', inr(run.gross))
-      .replaceAll('{{net}}', inr(run.net))
-      .replaceAll('{{earnings}}', earnings.map(([k, v]) => `${k} ${v}`).join(', '))
-      .replaceAll('{{deductions}}', deductions.map(([k, v]) => `${k} ${v}`).join(', '))
-    doc.setFontSize(9.5)
-    for (const line of doc.splitTextToSize(text, 182) as string[]) {
-      if (yNet > 270) {
-        doc.addPage()
-        yNet = 20
-      }
-      doc.text(line, 14, yNet)
-      yNet += 5
-    }
-    yNet += 4
+    paragraph(
+      custom
+        .replaceAll('{{month}}', month)
+        .replaceAll('{{gross}}', `Rs. ${amt(run.gross)}`)
+        .replaceAll('{{net}}', `Rs. ${amt(run.net)}`)
+        .replaceAll('{{earnings}}', earnings.map((e) => `${e.label} Rs. ${amt(e.earned)}`).join(', '))
+        .replaceAll('{{deductions}}', deductions.map(([k, v]) => `${k} Rs. ${amt(v)}`).join(', ') || 'none'),
+    )
   }
-  if (num(b.version) >= 2 && !isManualRun(run)) {
-    doc.setFontSize(9)
-    const basis =
-      b.dayBasis !== 'working_days'
-        ? `Per day = monthly salary ${inr(b.monthlyCtc)} ÷ ${num(b.divisor)} days = ${inr(b.perDay)}.`
-        : `Per day = monthly salary ${inr(b.monthlyCtc)} ÷ ${num(b.divisor)} working days = ${inr(b.perDay)}.`
-    const lines = [
-      'How the base was calculated',
-      basis,
-      `Paid days = present + quarter leave days × ${num(b.threeQuarterFactor) || 0.75} + half days × ${num(b.halfFactor)} + quarter days × ${num(b.quarterFactor)} + paid leave + Sundays + holidays = ${num(b.paidUnits)}.`,
-      `Base earned = ${inr(b.monthlyCtc)} × ${num(b.paidUnits)} ÷ ${num(b.divisor)} = ${inr(run.base_earned)}.`,
-    ]
-    doc.setFont('helvetica', 'bold')
-    doc.text(lines[0], 14, yNet)
-    doc.setFont('helvetica', 'normal')
-    doc.text(doc.splitTextToSize(lines.slice(1).join(' '), 182) as string[], 14, yNet + 5)
+  if (cfg.sections.calculation && num(b.version) >= 2 && !isManualRun(run)) {
+    const days =
+      b.dayBasis === 'working_days' ? 'working days' : b.dayBasis === 'fixed_30' ? 'days (fixed)' : 'days in the month'
+    paragraph(
+      `Base pay = monthly salary Rs. ${amt(b.monthlyCtc)} / ${num(b.divisor)} ${days} x ${num(b.paidUnits)} paid days = Rs. ${amt(run.base_earned)}.`,
+    )
+  }
+  if (cfg.sections.signature) {
+    room(26)
+    y += 16
+    doc.setDrawColor(150).setLineWidth(0.2).line(150, y, R, y)
+    doc.setFontSize(8.5).setTextColor(90).text('Authorised signatory', R, y + 5, { align: 'right' })
   }
 
-  if (template?.footer) {
-    doc.setFontSize(9)
-    doc.setTextColor(120)
-    doc.text(template.footer, 105, 285, { align: 'center' })
+  const pages = doc.getNumberOfPages()
+  for (let p = 1; p <= pages; p++) {
+    doc.setPage(p)
+    doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(130)
+    if (template?.footer) doc.text(doc.splitTextToSize(template.footer, 170) as string[], 105, 281, { align: 'center' })
+    if (!cfg.sections.signature)
+      doc.text('This is a system-generated payslip and does not require a signature.', 105, 290, { align: 'center' })
   }
-  doc.setFontSize(8)
-  doc.setTextColor(150)
-  doc.text('This is a system-generated salary slip.', 105, 290, { align: 'center' })
-  doc.save(`salary-slip-${String(run.period_month).slice(0, 7)}.pdf`)
+  return doc
+}
+
+export async function downloadPayslip(input: PayslipInput) {
+  const doc = await buildPayslip(input)
+  const who = input.employee.name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '')
+  doc.save(`payslip-${String(input.run.period_month).slice(0, 7)}-${who}.pdf`)
+}
+
+/** Opens the slip in a new tab without saving it. */
+export async function previewPayslip(input: PayslipInput) {
+  // Opened before the work starts, so the browser doesn't block it.
+  const tab = window.open('', '_blank')
+  try {
+    const url = URL.createObjectURL((await buildPayslip(input)).output('blob'))
+    if (tab) tab.location.href = url
+    else window.open(url, '_blank')
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  } catch (error) {
+    tab?.close()
+    throw error
+  }
 }

@@ -1,6 +1,14 @@
 import { useState } from 'react'
 import { Download, EyeOff } from 'lucide-react'
-import { parseComponents, useMySalaryRuns, usePayslipTemplates, useSalaryProfile } from './hooks'
+import {
+  parseComponents,
+  useMySalaryRuns,
+  usePayDetails,
+  usePayslipTemplates,
+  useSalaryProfile,
+  useSlipNames,
+} from './hooks'
+import { usePeople } from '@/lib/people'
 import { rupees } from './money'
 import { downloadPayslip, monthName } from './payslipPdf'
 import { MASKED, SalaryPasswordModal, SalaryRevealButton, useSalaryVisible } from './salaryLock'
@@ -21,6 +29,10 @@ export function SalaryPage() {
   const { data: salaryProfile } = useSalaryProfile(user?.id ?? null)
   const { data: templates = [] } = usePayslipTemplates()
   const template = templates.find((t) => t.is_default) ?? templates[0] ?? null
+  const { data: payInfo } = usePayDetails(user?.id ?? null)
+  const { data: names } = useSlipNames()
+  const { data: people = [] } = usePeople()
+  const me = people.find((p) => p.id === user?.id)
   const toast = useToast()
   const { visible, hide } = useSalaryVisible()
   const [askPassword, setAskPassword] = useState(false)
@@ -114,9 +126,15 @@ export function SalaryPage() {
                             run: r,
                             employee: {
                               name: profile?.full_name || user?.email || 'Employee',
-                              code: (profile as { employee_code?: string | null } | null)
-                                ?.employee_code,
+                              code: me?.employee_code,
+                              designation: me?.designation,
+                              department: me?.department_id
+                                ? names?.departments.get(me.department_id)
+                                : null,
                             },
+                            pay: payInfo?.details,
+                            components,
+                            companyName: names?.company,
                             template,
                           }).catch((err) =>
                             toast.error('Could not create the slip', (err as Error).message),
