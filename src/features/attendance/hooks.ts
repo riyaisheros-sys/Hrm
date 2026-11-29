@@ -179,7 +179,7 @@ export interface AttendanceEntry {
   timeIn: string | null
   timeOut: string | null
   /** null = derive the status from the in/out times. */
-  status: 'full_day' | 'half_day' | 'quarter_day' | 'absent' | null
+  status: 'full_day' | 'three_quarter_day' | 'half_day' | 'quarter_day' | 'absent' | null
   remarks: string
 }
 

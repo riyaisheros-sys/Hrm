@@ -116,7 +116,10 @@ export function PunchPage() {
 
             {config && (
               <p className="text-xs text-slate-400" data-testid="attendance-thresholds">
-                Full day {hrs(config.full_day_hours)} · Half day {hrs(config.half_day_hours)} ·
+                Full day {hrs(config.full_day_hours)} ·{' '}
+                {'three_quarter_day_hours' in config &&
+                  `Quarter leave ${hrs(Number(config.three_quarter_day_hours))} · `}
+                Half day {hrs(config.half_day_hours)} ·
                 Quarter day {hrs(config.quarter_day_hours)} (including a {config.break_minutes} min
                 break). Below that the day counts as absent. Punching in up to{' '}
                 {config.grace_minutes} min after {config.work_start.slice(0, 5)} is not marked late.

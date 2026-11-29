@@ -239,6 +239,7 @@ const fetchers: Record<ReportType, (f: ReportFilters) => Promise<ReportData>> = 
           q = q.in('status', ['present', 'full_day'])
           break
         case 'full_day':
+        case 'three_quarter_day':
         case 'half_day':
         case 'quarter_day':
         case 'absent':

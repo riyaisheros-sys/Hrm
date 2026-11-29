@@ -226,6 +226,7 @@ function EntryForm({
         >
           <option value="">Auto — calculate from punch in/out</option>
           <option value="full_day">Full Day</option>
+          <option value="three_quarter_day">Quarter Leave (¾ day)</option>
           <option value="half_day">Half Day</option>
           <option value="quarter_day">Quarter Day</option>
           <option value="absent">Absent</option>

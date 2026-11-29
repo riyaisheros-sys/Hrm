@@ -19,6 +19,7 @@ type Form = {
   lunch_end: string
   exclude_lunch: boolean
   full_day_hours: string
+  three_quarter_day_hours: string
   half_day_hours: string
   quarter_day_hours: string
   grace_minutes: string
@@ -73,6 +74,9 @@ function SettingsForm({
     lunch_end: hhmm(config.lunch_end),
     exclude_lunch: !!config.exclude_lunch,
     full_day_hours: String(config.full_day_hours),
+    three_quarter_day_hours: String(
+      (config as unknown as { three_quarter_day_hours?: number }).three_quarter_day_hours ?? '',
+    ),
     half_day_hours: String(config.half_day_hours),
     quarter_day_hours: String(config.quarter_day_hours),
     grace_minutes: String(config.grace_minutes),
@@ -105,9 +109,15 @@ function SettingsForm({
     problems.push('Lunch: set both a start and an end time to exclude lunch.')
   if (form.lunch_start && form.lunch_end && minutesBetween(form.lunch_start, form.lunch_end) <= 0)
     problems.push('Lunch: the end time must be after the start time.')
-  const h = [form.full_day_hours, form.half_day_hours, form.quarter_day_hours].map(Number)
-  if (!(h[0] > h[1] && h[1] > h[2] && h[2] > 0))
-    problems.push('Day thresholds must go Full day > Half day > Quarter day > 0.')
+  const hasQuarterLeave = 'three_quarter_day_hours' in config
+  const h = [
+    form.full_day_hours,
+    ...(hasQuarterLeave ? [form.three_quarter_day_hours] : []),
+    form.half_day_hours,
+    form.quarter_day_hours,
+  ].map(Number)
+  if (!h.every((v, i) => v > (h[i + 1] ?? 0)))
+    problems.push('Day thresholds must go Full day > Quarter leave > Half day > Quarter day > 0.')
 
   function save() {
     const patch: Record<string, unknown> = {
@@ -122,6 +132,7 @@ function SettingsForm({
       radius_meters: Math.max(1, Math.round(Number(form.radius_meters))),
       location_accuracy_cap_m: Math.max(1, Math.round(Number(form.location_accuracy_cap_m))),
     }
+    if (hasQuarterLeave) patch.three_quarter_day_hours = Number(form.three_quarter_day_hours)
     if (supported) {
       patch.count_within_work_hours = form.count_within_work_hours
       patch.exclude_lunch = form.exclude_lunch
@@ -274,6 +285,19 @@ function SettingsForm({
                 onChange={(e) => set('full_day_hours', e.target.value)}
               />
             </Field>
+            {hasQuarterLeave && (
+              <Field label="Quarter leave (hrs worked)" id="set-three-quarter">
+                <Input
+                  id="set-three-quarter"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  disabled={!canEdit}
+                  value={form.three_quarter_day_hours}
+                  onChange={(e) => set('three_quarter_day_hours', e.target.value)}
+                />
+              </Field>
+            )}
             <Field label="Half day (hrs)" id="set-half">
               <Input
                 id="set-half"

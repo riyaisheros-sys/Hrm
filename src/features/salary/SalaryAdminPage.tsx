@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Calculator, FileText, Pencil, Plus, Settings2, Trash2 } from 'lucide-react'
+import { Calculator, FileText, Pencil, Plus, Settings2, Trash2, History } from 'lucide-react'
 import {
   parseComponents,
   useAddAdjustment,
@@ -11,6 +11,9 @@ import {
   useComputeSalary,
   useSalaryProfile,
   useSalaryRun,
+  canEditRuns,
+  isManualRun,
+  threeQuarterDays,
   usePayslipTemplates,
   useSavePayslipTemplate,
   useUpsertSalaryProfile,
@@ -22,6 +25,7 @@ import {
 } from './hooks'
 import { SalaryCalculation, SundayHolidaySwitch } from './SalaryCalculation'
 import { rupees } from './money'
+import { EditPayslipModal, PayslipHistoryModal } from './EditPayslip'
 import { downloadPayslip } from './payslipPdf'
 import { generateLetterPdf } from '@/lib/pdfLetter'
 import { useUsers } from '@/features/admin/users/hooks'
@@ -70,12 +74,29 @@ export function SalaryAdminPage() {
   const { data: savedRun } = useSalaryRun(effectiveUser || null, month)
   const run: SalaryRun | null = savedRun ?? null
 
-  const runCompute = (announce: boolean) => {
+  const [editRun, setEditRun] = useState(false)
+  const [historyRun, setHistoryRun] = useState(false)
+  const [confirmReplace, setConfirmReplace] = useState(false)
+  const canEditRun = canManage || hasPermission('salary.edit')
+  const manual = !!run && isManualRun(run)
+
+  const runCompute = (announce: boolean, overwriteManual = false) => {
     if (!effectiveUser || !canManage) return
+    if (manual && !overwriteManual) {
+      // A payslip edited by hand is never replaced without asking.
+      if (announce) setConfirmReplace(true)
+      else
+        toast.info(
+          'This payslip was edited by hand and was not recalculated',
+          'Click Compute to replace it.',
+        )
+      return
+    }
     compute.mutate(
-      { userId: effectiveUser, month },
+      { userId: effectiveUser, month, overwriteManual },
       {
         onSuccess: () => {
+          setConfirmReplace(false)
           if (announce) toast.success('Salary computed')
         },
         onError: (e) => toast.error('Compute failed', (e as Error).message),
@@ -200,7 +221,7 @@ export function SalaryAdminPage() {
               </p>
             ) : (
               <div data-testid="salary-result">
-                <div className="mb-4 flex gap-8">
+                <div className="mb-4 flex flex-wrap items-start gap-8">
                   <div>
                     <p className="text-xs text-slate-500">Gross</p>
                     <p className="text-2xl font-bold text-slate-900" data-testid="salary-gross">
@@ -213,11 +234,40 @@ export function SalaryAdminPage() {
                       {rupees(run.net)}
                     </p>
                   </div>
+                  {manual && (
+                    <div className="max-w-xs text-xs text-slate-500" data-testid="payslip-manual">
+                      <Badge tone="amber">Edited by hand</Badge>
+                      <p className="mt-1">
+                        {String((run.breakdown as Record<string, unknown> | null)?.manualReason ?? '')}
+                      </p>
+                    </div>
+                  )}
+                  {canEditRun && canEditRuns(run) && (
+                    <div className="ml-auto flex gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        data-testid="edit-payslip"
+                        onClick={() => setEditRun(true)}
+                      >
+                        <Pencil className="size-4" /> Edit
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        data-testid="payslip-history"
+                        onClick={() => setHistoryRun(true)}
+                      >
+                        <History className="size-4" /> History
+                      </Button>
+                    </div>
+                  )}
                 </div>
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-3">
                   <Stat label="Present" value={run.present_days} />
+                  <Stat label="Quarter leave (¾ paid)" value={threeQuarterDays(run)} />
                   <Stat label="Half" value={run.half_days} />
-                  <Stat label="Quarter" value={run.quarter_days} />
+                  <Stat label="Quarter day (¼ paid)" value={run.quarter_days} />
                   <Stat label="Absent" value={run.absent_days} />
                   <Stat label="Paid leave" value={run.paid_leave_days} />
                   <Stat
@@ -271,6 +321,24 @@ export function SalaryAdminPage() {
       </div>
 
       <FnfSection canManage={canManage} />
+      {editRun && run && <EditPayslipModal run={run} onClose={() => setEditRun(false)} />}
+      {historyRun && run && <PayslipHistoryModal run={run} onClose={() => setHistoryRun(false)} />}
+      {confirmReplace && (
+        <ConfirmDialog
+          title="Replace the edited payslip?"
+          testid="replace-payslip-dialog"
+          confirmLabel="Recalculate"
+          loading={compute.isPending}
+          onClose={() => setConfirmReplace(false)}
+          message={
+            <p>
+              This payslip was edited by hand. Compute replaces those changes with the calculated
+              figures. The edited version stays in its history.
+            </p>
+          }
+          onConfirm={() => runCompute(true, true)}
+        />
+      )}
       {templateModal && (
         <PayslipTemplateModal
           existing={templateModal === 'new' ? null : templateModal}

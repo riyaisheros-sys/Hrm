@@ -491,6 +491,14 @@ function DetailsModal({ appraisal, onClose }: { appraisal: AppraisalRow; onClose
   )
 }
 
+/** Review periods store the type's code: "Half-yearly" → "half_yearly". */
+const typeCode = (name: string) =>
+  name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+
 function CycleModal({ cycle, onClose }: { cycle: AppraisalCycle | null; onClose: () => void }) {
   const create = useCreateCycle()
   const update = useUpdateCycle()
@@ -545,7 +553,7 @@ function CycleModal({ cycle, onClose }: { cycle: AppraisalCycle | null; onClose:
             name: name.trim(),
             periodStart: start,
             periodEnd: end,
-            cycleType: cycleType || appraisalTypes.find((type) => type.is_active)?.name,
+            cycleType: cycleType || typeCode(appraisalTypes.find((type) => type.is_active)?.name ?? ''),
           }
           const options = {
             onSuccess: () => {
@@ -562,14 +570,14 @@ function CycleModal({ cycle, onClose }: { cycle: AppraisalCycle | null; onClose:
           <Label htmlFor="cyc-type">Appraisal type</Label>
           <Select
             id="cyc-type"
-            value={cycleType || appraisalTypes.find((type) => type.is_active)?.name || ''}
+            value={cycleType || typeCode(appraisalTypes.find((type) => type.is_active)?.name ?? '')}
             onChange={(event) => setCycleType(event.target.value)}
             required
           >
             {appraisalTypes
               .filter((type) => type.is_active)
               .map((type) => (
-                <option key={type.id} value={type.name}>
+                <option key={type.id} value={typeCode(type.name)}>
                   {type.name}
                 </option>
               ))}

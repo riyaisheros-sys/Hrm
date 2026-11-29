@@ -26,6 +26,13 @@ const day = (work_date: string, status = 'full_day') => ({
   overtime_minutes: 0,
 })
 
+const paidLeave = (date: string, duration = 'full_day', is_paid = true) => ({
+  start_date: date,
+  end_date: date,
+  duration,
+  is_paid,
+})
+
 function input(over: Partial<PayrollInput>): PayrollInput {
   return {
     month: '2026-11',
@@ -33,7 +40,7 @@ function input(over: Partial<PayrollInput>): PayrollInput {
     monthlyCtc: 18000,
     policy,
     days: [],
-    paidLeaveDays: 0,
+    leaves: [],
     holidays: [],
     compliantDates: NOV,
     adjustments: [],
@@ -56,7 +63,7 @@ describe('computePayroll', () => {
       input({
         today: '2026-11-20',
         days: novWorkingDays.slice(0, 13).map((d) => day(d)),
-        paidLeaveDays: 1,
+        leaves: [paidLeave('2026-11-20')],
       }),
     )
     expect(r.breakdown.sundayDates).toEqual(['2026-11-01', '2026-11-08', '2026-11-15'])
@@ -70,7 +77,7 @@ describe('computePayroll', () => {
         today: '2026-11-20',
         policy: { ...policy, pay_sundays_holidays: false },
         days: novWorkingDays.slice(0, 13).map((d) => day(d)),
-        paidLeaveDays: 1,
+        leaves: [paidLeave('2026-11-20')],
       }),
     )
     expect(r.breakdown.dayBasis).toBe('working_days')
@@ -155,7 +162,7 @@ describe('computePayroll', () => {
         is_late: false,
         overtime_minutes: 7,
       })),
-      paidLeaveDays: 0,
+      leaves: [],
       holidays: [],
       compliantDates: worked,
       adjustments: [{ kind: 'incentive', amount: 250.75 }],
@@ -166,5 +173,115 @@ describe('computePayroll', () => {
     expect(r.baseEarned).toBe(3871) // 20000 × 6 paid days (5 worked + 1 Sunday) ÷ 31 = 3870.97
     expect(r.gross).toBe(r.baseEarned + r.overtimePay + r.incentives + r.increments)
     expect(r.net).toBe(r.gross - r.penalties - r.pf - r.esic - r.professionalTax - r.tds)
+  })
+
+  describe("the client's November example (Aarti, 18,000)", () => {
+    const full = [2, 3, 4, 5, 6, 11, 12, 13, 14, 16, 17, 19, 20, 21, 23, 24].map(
+      (d) => `2026-11-${String(d).padStart(2, '0')}`,
+    )
+    const aarti = (today: string, over: Partial<PayrollInput> = {}) =>
+      input({
+        today,
+        days: [
+          ...full.map((d) => day(d)),
+          day('2026-11-25', 'half_day'),
+          day('2026-11-26', 'present'),
+        ],
+        leaves: [paidLeave('2026-11-18')],
+        holidays: ['2026-11-07', '2026-11-09', '2026-11-10'].map((holiday_date) => ({
+          holiday_date,
+          name: 'Diwali',
+        })),
+        ...over,
+      })
+
+    it('on the 26th, with that day still in progress: 24.5 paid days', () => {
+      const r = computePayroll(aarti('2026-11-26'))
+      expect(r.breakdown.paidUnits).toBe(24.5)
+      expect(r.breakdown.perDay).toBe(600) // November has 30 days
+      expect(r.net).toBe(14700)
+      expect(r.present).toBe(16)
+      expect(r.breakdown.inProgressDate).toBe('2026-11-26')
+    })
+
+    it('counts the 26th once it is over', () => {
+      expect(computePayroll(aarti('2026-11-27')).breakdown.paidUnits).toBe(25.5)
+    })
+  })
+
+  describe('leave', () => {
+    const one = (over: Partial<PayrollInput>) =>
+      computePayroll(
+        input({ policy: { ...policy, pay_sundays_holidays: false }, ...over }),
+      ).breakdown.paidUnits
+
+    it('a quarter leave day pays three quarters', () => {
+      expect(one({ days: [day('2026-11-02', 'three_quarter_day')] })).toBe(0.75)
+    })
+    it('never pays a credited paid quarter leave twice', () => {
+      expect(
+        one({ days: [day('2026-11-02')], leaves: [paidLeave('2026-11-02', 'quarter_day')] }),
+      ).toBe(1)
+    })
+    it('takes an unpaid quarter leave back out of a credited full day', () => {
+      expect(
+        one({ days: [day('2026-11-02')], leaves: [paidLeave('2026-11-02', 'quarter_day', false)] }),
+      ).toBe(0.75)
+    })
+    it('adds a paid half leave to a half day an admin corrected, up to one day', () => {
+      const days = [{ ...day('2026-11-02', 'half_day'), is_manual: true }]
+      expect(one({ days, leaves: [paidLeave('2026-11-02', 'half_day')] })).toBe(1)
+    })
+    it('does not pay leave on top of a worked day, or leave still in the future', () => {
+      expect(one({ days: [day('2026-11-02')], leaves: [paidLeave('2026-11-02')] })).toBe(1)
+      expect(one({ today: '2026-11-03', leaves: [paidLeave('2026-11-20')] })).toBe(0)
+    })
+    it('counts only this month of a leave that crosses months', () => {
+      expect(
+        one({
+          leaves: [
+            { start_date: '2026-10-30', end_date: '2026-11-02', duration: 'full_day', is_paid: true },
+          ],
+        }),
+      ).toBe(2)
+    })
+    it('pays a Sunday inside a paid leave once', () => {
+      const r = computePayroll(
+        input({
+          today: '2026-11-09',
+          leaves: [
+            { start_date: '2026-11-06', end_date: '2026-11-09', duration: 'full_day', is_paid: true },
+          ],
+        }),
+      )
+      expect(r.breakdown.paidUnits).toBe(5) // 6, 7, 9 leave + Sundays 1 and 8
+    })
+  })
+
+  describe('always 30 days', () => {
+    const fixed = { ...policy, month_days_basis: 'fixed_30' }
+    const run = (month: string, skip: string[] = []) => {
+      const dates = datesOfMonth(month)
+      return computePayroll(
+        input({
+          month,
+          today: dates[dates.length - 1],
+          policy: fixed,
+          days: dates.filter((d) => !isSunday(d) && !skip.includes(d)).map((d) => day(d)),
+        }),
+      )
+    }
+    it('pays the full salary for full attendance in 28, 30 and 31-day months', () => {
+      for (const m of ['2026-02', '2026-11', '2026-12']) expect(run(m).gross).toBe(18000)
+    })
+    it('takes exactly one thirtieth off per absent day', () => {
+      expect(run('2026-12', ['2026-12-02']).gross).toBe(17400)
+      expect(run('2026-02', ['2026-02-03']).gross).toBe(17400)
+    })
+    it('pays nothing without attendance', () => {
+      expect(
+        computePayroll(input({ month: '2026-02', today: '2026-02-28', policy: fixed })).gross,
+      ).toBe(0)
+    })
   })
 })

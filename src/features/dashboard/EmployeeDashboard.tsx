@@ -51,6 +51,7 @@ const ATT_STATUS: Record<
 > = {
   full_day: { label: 'Full day', tone: 'green' },
   present: { label: 'Present', tone: 'blue' },
+  three_quarter_day: { label: 'Quarter leave (¾ day)', tone: 'amber' },
   half_day: { label: 'Half day', tone: 'amber' },
   quarter_day: { label: 'Quarter day', tone: 'amber' },
   absent: { label: 'Absent', tone: 'red' },

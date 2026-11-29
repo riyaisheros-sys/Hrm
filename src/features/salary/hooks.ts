@@ -261,7 +261,7 @@ export function useSalaryRun(userId: string | null, month: string) {
 export function useComputeSalary() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (args: { userId: string; month: string }) => {
+    mutationFn: async (args: { userId: string; month: string; overwriteManual?: boolean }) => {
       const { data, error } = await supabase.functions.invoke('calculate-salary', { body: args })
       if (error) throw error
       return (data as { run: SalaryRun }).run
@@ -269,6 +269,57 @@ export function useComputeSalary() {
     onSuccess: (run, args) => {
       qc.setQueryData(['salary-runs', 'one', args.userId, args.month], run)
       qc.invalidateQueries({ queryKey: ['salary-runs'] })
+    },
+  })
+}
+
+/** Columns added on 30 Nov, not in the generated types yet. */
+export const isManualRun = (run: SalaryRun) =>
+  !!(run as unknown as { is_manual?: boolean }).is_manual
+export const threeQuarterDays = (run: SalaryRun) =>
+  Number((run as unknown as { three_quarter_days?: number }).three_quarter_days ?? 0)
+/** False until the database update that allows editing payslips is applied. */
+export const canEditRuns = (run: SalaryRun) => 'is_manual' in run
+
+export function useEditSalaryRun() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { run: SalaryRun; values: Record<string, number>; reason: string }) => {
+      const { error } = await supabase.rpc('edit_salary_run' as never, {
+        p_run: input.run.id,
+        p_values: input.values,
+        p_reason: input.reason,
+      } as never)
+      if (error) throw error
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['salary-runs'] })
+      qc.invalidateQueries({ queryKey: ['salary-run-history'] })
+    },
+  })
+}
+
+export interface SalaryRunChange {
+  id: string
+  action: 'edit' | 'compute'
+  reason: string | null
+  before_data: Record<string, unknown>
+  after_data: Record<string, unknown>
+  changed_by: string | null
+  changed_at: string
+}
+
+export function useSalaryRunHistory(runId: string) {
+  return useQuery({
+    queryKey: ['salary-run-history', runId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('salary_run_history' as 'assets')
+        .select('*')
+        .eq('run_id' as 'id', runId)
+        .order('changed_at' as 'created_at', { ascending: false })
+      if (error) throw error
+      return (data ?? []) as unknown as SalaryRunChange[]
     },
   })
 }

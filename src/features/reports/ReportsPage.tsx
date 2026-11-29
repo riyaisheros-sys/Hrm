@@ -345,6 +345,7 @@ export function ReportsPage() {
               <option value="">All statuses</option>
               <option value="present">Present (full_day)</option>
               <option value="full_day">Full day</option>
+              <option value="three_quarter_day">Quarter leave (¾ day)</option>
               <option value="half_day">Half day</option>
               <option value="quarter_day">Quarter day</option>
               <option value="absent">Absent</option>

@@ -1,12 +1,38 @@
 import { useMemo, useState } from 'react'
 import { useAdminAttendance } from './hooks'
-import { ATTENDANCE_STATUS, SUNDAY_META, isSunday } from './status'
+import { useQuery } from '@tanstack/react-query'
+import { supabase } from '@/lib/supabase'
+import { ATTENDANCE_STATUS, PAID_LEAVE_META, SUNDAY_META, UNPAID_LEAVE_META, isSunday } from './status'
 import { useUsers } from '@/features/admin/users/hooks'
 import { useHolidays } from '@/features/leave/hooks'
 import { Input } from '@/components/ui/Input'
 import { Label } from '@/components/ui/Label'
 import { cn } from '@/lib/cn'
 import { formatDate } from '@/lib/format'
+
+/** Approved full-day leave touching the month. */
+function useMonthLeave(from: string, to: string) {
+  return useQuery({
+    queryKey: ['register-leave', from, to],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('leave_requests')
+        .select('user_id,start_date,end_date,duration,leave_types(name,is_paid)')
+        .eq('status', 'approved')
+        .is('deleted_at', null)
+        .lte('start_date', to)
+        .gte('end_date', from)
+      if (error) throw error
+      return ((data ?? []) as unknown as Array<{
+        user_id: string
+        start_date: string
+        end_date: string
+        duration: string | null
+        leave_types: { name: string; is_paid: boolean } | null
+      }>).filter((l) => (l.duration ?? 'full_day') === 'full_day')
+    },
+  })
+}
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -32,6 +58,7 @@ export function AttendanceRegister({
 
   const { data: rows = [], isLoading } = useAdminAttendance(dates[0], dates[dates.length - 1])
   const { data: users = [] } = useUsers()
+  const { data: leaves = [] } = useMonthLeave(dates[0], dates[dates.length - 1])
   const { data: holidays = [] } = useHolidays()
 
   const byCell = useMemo(() => new Map(rows.map((r) => [`${r.user_id}|${r.work_date}`, r])), [rows])
@@ -92,10 +119,13 @@ export function AttendanceRegister({
                   const r = byCell.get(`${u.id}|${d}`)
                   const sunday = isSunday(d)
                   const holiday = holidayNames.get(d)
+                  const leave = leaves.find(
+                    (l) => l.user_id === u.id && l.start_date <= d && l.end_date >= d,
+                  )
                   let code = ''
                   let cls = ''
                   let title = formatDate(d)
-                  if (r) {
+                  if (r && !(leave && r.status === 'absent')) {
                     const meta = ATTENDANCE_STATUS[r.status]
                     code = meta?.code ?? '?'
                     cls = meta?.className ?? ''
@@ -108,6 +138,11 @@ export function AttendanceRegister({
                     code = SUNDAY_META.code
                     cls = SUNDAY_META.className
                     title += ' · Sunday'
+                  } else if (leave) {
+                    const meta = leave.leave_types?.is_paid ? PAID_LEAVE_META : UNPAID_LEAVE_META
+                    code = meta.code
+                    cls = meta.className
+                    title += ` · ${meta.label}`
                   } else if (d < today) {
                     code = ATTENDANCE_STATUS.absent.code
                     cls = 'bg-red-50 text-red-400'
@@ -139,7 +174,7 @@ export function AttendanceRegister({
         </table>
       </div>
       <p className="mt-2 text-xs text-slate-400">
-        HO = holiday · outlined cell = manually corrected · pale A = no punch recorded.
+        HO = holiday · PL / UL = approved paid / unpaid leave · QL = quarter leave · outlined cell = manually corrected · pale A = no punch recorded.
         {onCellClick && ' Click a cell to add or correct that day.'}
       </p>
     </div>

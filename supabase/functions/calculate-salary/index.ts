@@ -23,13 +23,24 @@ Deno.serve(async (req: Request) => {
     if (permErr) return json({ error: permErr.message }, 400)
     if (!allowed) return json({ error: 'forbidden: salary.manage required' }, 403)
 
-    const { userId, month } = await req.json()
+    const { userId, month, overwriteManual } = await req.json()
     if (!userId || !month) return json({ error: 'userId and month (YYYY-MM) required' }, 400)
 
     const periodStart = `${month}-01`
     const end = new Date(`${periodStart}T00:00:00Z`)
     end.setUTCMonth(end.getUTCMonth() + 1)
     const endStr = end.toISOString().slice(0, 10)
+
+    // A payslip an admin edited by hand is kept unless they choose to replace it.
+    const { data: existing } = await createClient(url, service)
+      .from('salary_runs')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('period_month', `${month}-01`)
+      .maybeSingle()
+    if (existing?.is_manual && overwriteManual !== true) {
+      return json({ ok: true, run: existing, keptManual: true })
+    }
 
     // 2) Gather inputs with the service role (bypasses RLS deliberately).
     const admin = createClient(url, service)
@@ -52,17 +63,18 @@ Deno.serve(async (req: Request) => {
         admin.from('salary_profiles').select('monthly_ctc').eq('user_id', userId).maybeSingle(),
         admin
           .from('attendance_days')
-          .select('status,is_late,overtime_minutes,work_date')
+          .select('status,is_late,overtime_minutes,work_date,is_manual')
           .eq('user_id', userId)
           .gte('work_date', periodStart)
           .lt('work_date', endStr),
         admin
           .from('leave_requests')
-          .select('days,status,start_date,leave_types(is_paid)')
+          .select('start_date,end_date,duration,leave_types(is_paid)')
           .eq('user_id', userId)
           .eq('status', 'approved')
-          .gte('start_date', periodStart)
-          .lt('start_date', endStr),
+          .is('deleted_at', null)
+          .lt('start_date', endStr)
+          .gte('end_date', periodStart),
         admin.rpc('planning_compliant_days', {
           p_user: userId,
           p_from: periodStart,
@@ -83,6 +95,9 @@ Deno.serve(async (req: Request) => {
         admin.from('profiles').select('created_at').eq('id', userId).maybeSingle(),
       ])
 
+    for (const res of [profileRes, daysRes, leavesRes, complRes, adjRes, holidaysRes]) {
+      if (res.error) return json({ error: res.error.message }, 400)
+    }
     const policy = policyRes.data
     if (!policy) return json({ error: 'salary policy missing' }, 400)
     const monthlyCtc = Number(profileRes.data?.monthly_ctc ?? 0)
@@ -90,11 +105,6 @@ Deno.serve(async (req: Request) => {
     const leaves = leavesRes.data ?? []
     const compliantDays = (complRes.data ?? []) as string[]
     const adjustments = (adjRes.data ?? []) as Array<{ kind: string; amount: number }>
-
-    const paidLeaveDays = leaves
-      // deno-lint-ignore no-explicit-any
-      .filter((l: any) => l.leave_types?.is_paid)
-      .reduce((s: number, l: { days: number }) => s + Number(l.days), 0)
 
     const tz = attCfgRes.data?.timezone ?? 'Asia/Kolkata'
     const dateIn = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(d)
@@ -106,7 +116,13 @@ Deno.serve(async (req: Request) => {
       monthlyCtc,
       policy,
       days,
-      paidLeaveDays,
+      // deno-lint-ignore no-explicit-any
+      leaves: leaves.map((l: any) => ({
+        start_date: l.start_date,
+        end_date: l.end_date,
+        duration: l.duration,
+        is_paid: !!l.leave_types?.is_paid,
+      })),
       holidays: holidaysRes.data ?? [],
       compliantDates: compliantDays,
       adjustments,
@@ -117,10 +133,11 @@ Deno.serve(async (req: Request) => {
       user_id: userId,
       period_month: periodStart,
       present_days: calc.present,
+      three_quarter_days: calc.threeQuarter,
       half_days: calc.half,
       quarter_days: calc.quarter,
       absent_days: calc.absent,
-      paid_leave_days: paidLeaveDays,
+      paid_leave_days: calc.paidLeaveDays,
       late_count: calc.lateCount,
       overtime_minutes: calc.overtimeMinutes,
       planning_noncompliant_days: calc.nonCompliant,
@@ -136,6 +153,7 @@ Deno.serve(async (req: Request) => {
       gross: calc.gross,
       net: calc.net,
       breakdown: calc.breakdown,
+      is_manual: false,
       status: 'finalized',
       computed_by: callerUser.data.user?.id ?? null,
       computed_at: new Date().toISOString(),

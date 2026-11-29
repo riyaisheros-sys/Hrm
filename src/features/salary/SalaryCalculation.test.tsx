@@ -30,7 +30,9 @@ describe('SalaryCalculation', () => {
         is_late: false,
         overtime_minutes: 0,
       })),
-      paidLeaveDays: 1,
+      leaves: [
+        { start_date: '2026-11-20', end_date: '2026-11-20', duration: 'full_day', is_paid: true },
+      ],
       holidays: [],
       compliantDates: worked,
       adjustments: [],

@@ -1,11 +1,15 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
-import type { SalaryRun } from './hooks'
+import { isManualRun, threeQuarterDays, type SalaryRun } from './hooks'
 
 /** Whole rupees with Indian grouping — the same rule as the screens. */
 const inr = (value: unknown) =>
   `Rs. ${Math.round(Number(value ?? 0) || 0).toLocaleString('en-IN')}`
 const num = (value: unknown) => Number(value ?? 0) || 0
+
+/** The body a template starts with; the slip's tables already say all of it. */
+const DEFAULT_BODY =
+  'Pay period: {{month}}\nGross: {{gross}}\nNet: {{net}}\nEarnings: {{earnings}}\nDeductions: {{deductions}}'
 
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -38,7 +42,12 @@ async function toDataUrl(url: string): Promise<string | null> {
 export async function downloadPayslip(input: {
   run: SalaryRun
   employee: { name: string; code?: string | null; email?: string | null }
-  template?: { letterhead?: string | null; logo_url?: string | null; footer?: string | null } | null
+  template?: {
+    letterhead?: string | null
+    logo_url?: string | null
+    footer?: string | null
+    body_template?: string | null
+  } | null
 }) {
   const { run, employee, template } = input
   const b = (run.breakdown ?? {}) as Record<string, unknown>
@@ -77,8 +86,9 @@ export async function downloadPayslip(input: {
 
   const paidDays = [
     ['Present days', String(num(run.present_days))],
+    ['Quarter leave (3/4 paid)', String(threeQuarterDays(run))],
     ['Half days', String(num(run.half_days))],
-    ['Quarter days', String(num(run.quarter_days))],
+    ['Quarter days (1/4 paid)', String(num(run.quarter_days))],
     ['Paid leave', String(num(run.paid_leave_days))],
     ['Sundays paid', String(num(b.sundays))],
     ['Holidays paid', String(num(b.holidays))],
@@ -141,16 +151,36 @@ export async function downloadPayslip(input: {
   doc.setTextColor(60)
 
   yNet += 14
-  if (num(b.version) >= 2) {
+  // The template's own wording ("Customize format"), when it was customised.
+  const custom = template?.body_template?.trim()
+  if (custom && custom !== DEFAULT_BODY) {
+    const text = custom
+      .replaceAll('{{month}}', month)
+      .replaceAll('{{gross}}', inr(run.gross))
+      .replaceAll('{{net}}', inr(run.net))
+      .replaceAll('{{earnings}}', earnings.map(([k, v]) => `${k} ${v}`).join(', '))
+      .replaceAll('{{deductions}}', deductions.map(([k, v]) => `${k} ${v}`).join(', '))
+    doc.setFontSize(9.5)
+    for (const line of doc.splitTextToSize(text, 182) as string[]) {
+      if (yNet > 270) {
+        doc.addPage()
+        yNet = 20
+      }
+      doc.text(line, 14, yNet)
+      yNet += 5
+    }
+    yNet += 4
+  }
+  if (num(b.version) >= 2 && !isManualRun(run)) {
     doc.setFontSize(9)
     const basis =
-      b.dayBasis === 'calendar'
-        ? `Per day = monthly salary ${inr(b.monthlyCtc)} ÷ ${num(b.divisor)} calendar days = ${inr(b.perDay)}.`
+      b.dayBasis !== 'working_days'
+        ? `Per day = monthly salary ${inr(b.monthlyCtc)} ÷ ${num(b.divisor)} days = ${inr(b.perDay)}.`
         : `Per day = monthly salary ${inr(b.monthlyCtc)} ÷ ${num(b.divisor)} working days = ${inr(b.perDay)}.`
     const lines = [
       'How the base was calculated',
       basis,
-      `Paid days = present + half days × ${num(b.halfFactor)} + quarter days × ${num(b.quarterFactor)} + paid leave + Sundays + holidays = ${num(b.paidUnits)}.`,
+      `Paid days = present + quarter leave days × ${num(b.threeQuarterFactor) || 0.75} + half days × ${num(b.halfFactor)} + quarter days × ${num(b.quarterFactor)} + paid leave + Sundays + holidays = ${num(b.paidUnits)}.`,
       `Base earned = ${inr(b.monthlyCtc)} × ${num(b.paidUnits)} ÷ ${num(b.divisor)} = ${inr(run.base_earned)}.`,
     ]
     doc.setFont('helvetica', 'bold')

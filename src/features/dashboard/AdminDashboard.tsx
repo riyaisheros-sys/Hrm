@@ -544,6 +544,7 @@ function EmployeeSnapshotCard({
   const attStatus = myAtt?.status ?? 'not_punched'
   const attLabel =
     attStatus === 'full_day' ? 'Full day'
+    : attStatus === 'three_quarter_day' ? 'Quarter leave (¾ day)'
     : attStatus === 'half_day' ? 'Half day'
     : attStatus === 'quarter_day' ? 'Quarter day'
     : attStatus === 'present' ? 'Present'

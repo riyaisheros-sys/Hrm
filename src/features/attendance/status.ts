@@ -14,6 +14,7 @@ export interface StatusMeta {
 
 export const ATTENDANCE_STATUS: Record<string, StatusMeta> = {
   full_day: { label: 'Full Day', code: 'F', className: 'bg-emerald-100 text-emerald-800', rgb: [209, 250, 229] },
+  three_quarter_day: { label: 'Quarter Leave (¾ day)', code: 'QL', className: 'bg-teal-100 text-teal-800', rgb: [204, 251, 241] },
   half_day: { label: 'Half Day', code: 'H', className: 'bg-amber-100 text-amber-800', rgb: [254, 243, 199] },
   quarter_day: { label: 'Quarter Day', code: 'Q', className: 'bg-purple-100 text-purple-800', rgb: [243, 232, 255] },
   absent: { label: 'Absent', code: 'A', className: 'bg-red-100 text-red-800', rgb: [254, 226, 226] },
@@ -27,12 +28,29 @@ export const SUNDAY_META: StatusMeta = {
   rgb: [226, 232, 240],
 }
 
+/** Approved full-day leave with no attendance, shown in the monthly register. */
+export const PAID_LEAVE_META: StatusMeta = {
+  label: 'Paid leave',
+  code: 'PL',
+  className: 'bg-indigo-100 text-indigo-800',
+  rgb: [224, 231, 255],
+}
+export const UNPAID_LEAVE_META: StatusMeta = {
+  label: 'Unpaid leave',
+  code: 'UL',
+  className: 'bg-orange-100 text-orange-800',
+  rgb: [255, 237, 213],
+}
+
 export const LEGEND: StatusMeta[] = [
   ATTENDANCE_STATUS.full_day,
+  ATTENDANCE_STATUS.three_quarter_day,
   ATTENDANCE_STATUS.half_day,
   ATTENDANCE_STATUS.quarter_day,
   ATTENDANCE_STATUS.absent,
   ATTENDANCE_STATUS.present,
+  PAID_LEAVE_META,
+  UNPAID_LEAVE_META,
   SUNDAY_META,
 ]
 

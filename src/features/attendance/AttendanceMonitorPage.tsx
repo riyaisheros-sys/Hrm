@@ -172,7 +172,7 @@ export function AttendanceMonitorPage() {
     }
     for (const r of rows) {
       if (r.status === 'full_day' || r.status === 'present') s.fullDays++
-      else if (r.status === 'half_day' || r.status === 'quarter_day') s.halfDays++
+      else if (r.status === 'three_quarter_day' || r.status === 'half_day' || r.status === 'quarter_day') s.halfDays++
       else if (r.status === 'absent') s.absents++
       if (r.is_late) s.lates++
       s.workedMinutes += r.worked_minutes ?? 0
