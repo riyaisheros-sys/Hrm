@@ -25,7 +25,6 @@ import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import { Input } from '@/components/ui/Input'
 import { Label } from '@/components/ui/Label'
-import { Select } from '@/components/ui/Select'
 import { Textarea } from '@/components/ui/Textarea'
 import { Modal } from '@/components/ui/Modal'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -281,6 +280,8 @@ function SlotRow({ slot, onEdit }: { slot: PlanningSlot; onEdit: () => void }) {
   )
 }
 
+const NO_GROUP = '__none'
+
 /** Add/edit a slot: times first, then Planning · Working · Completion % · Challenges. */
 function SlotFormModal({
   planDate,
@@ -308,8 +309,8 @@ function SlotFormModal({
       addHours(slot?.start_time?.slice(0, 5) ?? defaultStart, intervalHours),
   )
   const [planning, setPlanning] = useState(slot?.task_name ?? '')
-  const initialTask = tasks.find((task) => task.id === slot?.task_id)
-  const [categoryId, setCategoryId] = useState(initialTask?.category_id ?? '')
+  // Ticked task groups narrow the task list; none ticked shows every group.
+  const [groupIds, setGroupIds] = useState<string[]>([])
   // Several tasks can be worked on in one slot; the first is the slot's main task.
   const { data: linkedIds } = useSlotTaskIds(slot?.id)
   const [pickedIds, setPickedIds] = useState<string[] | null>(null)
@@ -325,8 +326,26 @@ function SlotFormModal({
   const [working, setWorking] = useState(slot?.remarks ?? '')
   const [progress, setProgress] = useState(slot?.progress ?? 0)
   const [challenges, setChallenges] = useState(slot?.challenges ?? '')
-  const pendingTasks = tasks.filter(
-    (task) => !task.status?.is_terminal && (!categoryId || task.category_id === categoryId),
+  const groupNames = new Map(categories.map((c) => [c.id, c.name]))
+  // Tasks without a group, or in one that is no longer active, sit together.
+  const groupOf = (categoryId: string | null) =>
+    categoryId && groupNames.has(categoryId) ? categoryId : NO_GROUP
+  const openTasks = tasks.filter((task) => !task.status?.is_terminal)
+  const groupCount = new Map<string, number>()
+  for (const task of openTasks) {
+    const group = groupOf(task.category_id)
+    groupCount.set(group, (groupCount.get(group) ?? 0) + 1)
+  }
+  const groups = [
+    ...categories
+      .map((c) => ({ id: c.id, name: c.name }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    ...(groupCount.has(NO_GROUP) ? [{ id: NO_GROUP, name: 'No group' }] : []),
+  ]
+  const toggleGroup = (id: string) =>
+    setGroupIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  const pendingTasks = openTasks.filter(
+    (task) => groupIds.length === 0 || groupIds.includes(groupOf(task.category_id)),
   )
 
   return (
@@ -415,24 +434,48 @@ function SlotFormModal({
         </div>
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
           <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <Label htmlFor="slot-form-category">Task Group</Label>
-              <Select
-                id="slot-form-category"
-                data-testid="slot-form-category"
-                value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
+            <div className="sm:col-span-2">
+              <div className="flex items-center justify-between">
+                <Label>Task groups</Label>
+                {groupIds.length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="slot-form-groups-clear"
+                    className="text-brand-600 text-xs font-medium hover:underline"
+                    onClick={() => setGroupIds([])}
+                  >
+                    Show all groups
+                  </button>
+                )}
+              </div>
+              <div
+                className="max-h-32 overflow-y-auto rounded-lg border border-slate-200 bg-white"
+                data-testid="slot-form-group-list"
               >
-                <option value="">All groups</option>
-                {categories
-                  .slice()
-                  .sort((a, b) => a.name.localeCompare(b.name))
-                  .map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name}
-                    </option>
-                  ))}
-              </Select>
+                {groups.length === 0 ? (
+                  <p className="px-3 py-2 text-xs text-slate-400">No task groups.</p>
+                ) : (
+                  groups.map((group) => (
+                    <label
+                      key={group.id}
+                      className="flex cursor-pointer items-center gap-2 border-b border-slate-100 px-3 py-1.5 text-sm last:border-b-0 hover:bg-slate-50"
+                    >
+                      <input
+                        type="checkbox"
+                        className="accent-brand-600"
+                        data-testid="slot-form-group-opt"
+                        checked={groupIds.includes(group.id)}
+                        onChange={() => toggleGroup(group.id)}
+                      />
+                      <span className="flex-1 text-slate-800">{group.name}</span>
+                      <span className="text-xs text-slate-400">{groupCount.get(group.id) ?? 0}</span>
+                    </label>
+                  ))
+                )}
+              </div>
+              <p className="mt-1 text-xs text-slate-500">
+                Tick one or more groups to see their tasks. None ticked shows all groups.
+              </p>
             </div>
             <div className="sm:col-span-2">
               <Label>Tasks in this slot</Label>
@@ -462,7 +505,7 @@ function SlotFormModal({
                 data-testid="slot-form-task-list"
               >
                 {pendingTasks.length === 0 ? (
-                  <p className="px-3 py-2 text-xs text-slate-400">No pending tasks in this group.</p>
+                  <p className="px-3 py-2 text-xs text-slate-400">No pending tasks in these groups.</p>
                 ) : (
                   pendingTasks
                     .slice()
@@ -479,7 +522,12 @@ function SlotFormModal({
                           checked={taskIds.includes(task.id)}
                           onChange={() => toggleTask(task.id)}
                         />
-                        <span className="text-slate-800">{task.title}</span>
+                        <span className="flex-1 text-slate-800">{task.title}</span>
+                        {groupIds.length !== 1 && (
+                          <span className="shrink-0 text-xs text-slate-400">
+                            {groupNames.get(task.category_id ?? '') ?? ''}
+                          </span>
+                        )}
                       </label>
                     ))
                 )}
