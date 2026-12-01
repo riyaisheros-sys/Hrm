@@ -766,7 +766,13 @@ export function TasksPage() {
       {newOpen && (
         <NewTaskModal onClose={() => setNewOpen(false)} canAssign={canAssign} userId={user!.id} />
       )}
-      {statusTask && <StatusModal task={statusTask} onClose={() => setStatusTask(null)} />}
+      {statusTask && (
+        <StatusModal
+          task={statusTask}
+          isAdmin={canManageStatuses && canViewAll}
+          onClose={() => setStatusTask(null)}
+        />
+      )}
       {editTask && (
         <EditTaskModal task={editTask} onClose={() => setEditTask(null)} canAssign={canAssign} />
       )}
@@ -1351,7 +1357,17 @@ function TaskDelayBadge({
   )
 }
 
-function StatusModal({ task, onClose }: { task: TaskRow; onClose: () => void }) {
+function StatusModal({
+  task,
+  isAdmin,
+  onClose,
+}: {
+  task: TaskRow
+  /** Admins may complete an assigned task without the approval steps. */
+  isAdmin: boolean
+  onClose: () => void
+}) {
+  const needsApproval = !isAdmin && task.created_by !== task.assignee_id
   const { data: statuses = [] } = useTaskStatuses()
   const update = useUpdateTaskStatus()
   const updateDueDate = useUpdateTaskDueDate()
@@ -1413,11 +1429,20 @@ function StatusModal({ task, onClose }: { task: TaskRow; onClose: () => void }) 
             onChange={(e) => setStatusId(e.target.value)}
           >
             {statuses.map((s) => (
-              <option key={s.id} value={s.id}>
+              <option
+                key={s.id}
+                value={s.id}
+                disabled={needsApproval && s.slug === 'completed' && s.id !== task.status_id}
+              >
                 {s.name}
               </option>
             ))}
           </Select>
+          {needsApproval && (
+            <p className="mt-1 text-xs text-slate-400" data-testid="status-needs-approval">
+              To complete this task, submit it for approval. Its creator or an admin completes it.
+            </p>
+          )}
         </div>
         <div>
           <Label htmlFor="status-progress">Completion: {completing ? 100 : progress}%</Label>

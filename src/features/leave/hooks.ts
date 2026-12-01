@@ -117,6 +117,31 @@ export function useApplyLeave() {
   })
 }
 
+/** One application saved as several requests (paid + unpaid): all or nothing. */
+export function useApplySplitLeave() {
+  const qc = useQueryClient()
+  const { user } = useAuth()
+  return useMutation({
+    mutationFn: async (input: {
+      parts: Array<{ leaveTypeId: string; startDate: string; endDate: string }>
+      reason: string
+    }) => {
+      const { error } = await supabase.from('leave_requests').insert(
+        input.parts.map((p) => ({
+          user_id: user!.id,
+          leave_type_id: p.leaveTypeId,
+          start_date: p.startDate,
+          end_date: p.endDate,
+          duration: 'full_day',
+          reason: input.reason || null,
+        })),
+      )
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['my-leave'] }),
+  })
+}
+
 export function useCancelLeave() {
   const qc = useQueryClient()
   return useMutation({

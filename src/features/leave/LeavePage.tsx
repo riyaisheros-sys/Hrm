@@ -4,6 +4,8 @@ import {
   DURATION_FACTOR,
   DURATION_LABEL,
   useApplyLeave,
+  useApplySplitLeave,
+  useHolidays,
   useCancelLeave,
   useDeleteLeaveRequest,
   useLeaveRealtime,
@@ -26,6 +28,8 @@ import { Table, Tbody, Td, Th, Thead } from '@/components/ui/Table'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import type { LeaveRequestRow } from './hooks'
+import { splitLeave, workingDates } from './split'
+import { formatDate } from '@/lib/format'
 
 const STATUS_TONE = {
   pending: 'amber',
@@ -204,12 +208,64 @@ function ApplyModal({ onClose }: { onClose: () => void }) {
       : 0
   const countedDays = spanDays * DURATION_FACTOR[duration]
 
+  // Part paid, the rest unpaid, in one application.
+  const applySplit = useApplySplitLeave()
+  const { data: balances = [] } = useMyBalances()
+  const { data: requests = [] } = useMyLeaveRequests()
+  const { data: holidays = [], isLoading: holidaysLoading } = useHolidays()
+  const [split, setSplit] = useState(false)
+  const [paidDays, setPaidDays] = useState('1')
+  const type = types.find((t) => t.id === (leaveTypeId || types[0]?.id))
+  const unpaidType = types.find(
+    (t) => !t.is_paid && (t as { is_active?: boolean }).is_active !== false,
+  )
+  const offDates = new Set(holidays.map((h) => h.holiday_date))
+  const working = workingDates(startDate, endDate, offDates)
+  const balance = balances.find((b) => b.leave_type_id === type?.id)
+  const waiting = requests
+    .filter((r) => r.status === 'pending' && r.leave_type_id === type?.id)
+    .reduce((s, r) => s + Number(r.days), 0)
+  const left = balance ? Math.max(0, Number(balance.allocated) - Number(balance.used) - waiting) : 0
+  const canSplit =
+    !!type?.is_paid && !!unpaidType && duration === 'full_day' && working.length > 1 && !holidaysLoading
+  const splitting = split && canSplit
+  const paidCount = Number(paidDays)
+  const paidValid = Number.isInteger(paidCount) && paidCount >= 1 && paidCount < working.length
+  const parts = splitting && paidValid ? splitLeave(startDate, endDate, paidCount, offDates) : []
+
   return (
     <Modal open onClose={onClose} title="Apply for leave" testid="leave-modal">
       <form
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault()
+          if (splitting) {
+            if (!paidValid || !type || !unpaidType) {
+              toast.error('Check the paid days', `Enter 1 to ${working.length - 1}.`)
+              return
+            }
+            applySplit.mutate(
+              {
+                reason,
+                parts: parts.map((p) => ({
+                  leaveTypeId: p.paid ? type.id : unpaidType.id,
+                  startDate: p.start,
+                  endDate: p.end,
+                })),
+              },
+              {
+                onSuccess: () => {
+                  toast.success(
+                    'Leave applied',
+                    `${paidCount} paid and ${working.length - paidCount} unpaid working day(s).`,
+                  )
+                  onClose()
+                },
+                onError: (err) => toast.error('Could not apply', (err as Error).message),
+              },
+            )
+            return
+          }
           apply.mutate(
             { leaveTypeId: leaveTypeId || types[0]?.id, startDate, endDate, duration, reason },
             {
@@ -259,7 +315,73 @@ function ApplyModal({ onClose }: { onClose: () => void }) {
             <Input id="leave-end" data-testid="leave-end" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
           </div>
         </div>
-        {countedDays > 0 && (
+        {canSplit && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+            <label className="flex items-center gap-2 font-medium text-slate-800">
+              <input
+                type="checkbox"
+                className="accent-brand-600"
+                data-testid="leave-split"
+                checked={split}
+                onChange={(e) => {
+                  setSplit(e.target.checked)
+                  if (e.target.checked)
+                    setPaidDays(
+                      String(Math.max(1, Math.min(working.length - 1, Math.floor(left) || 1))),
+                    )
+                }}
+              />
+              Part paid, the rest unpaid
+            </label>
+            <p className="mt-1 text-xs text-slate-500" data-testid="leave-left">
+              {type?.name}: {left} day(s) left
+              {waiting > 0 ? ` (${waiting} more waiting for approval)` : ''}
+              {!split && working.length > left
+                ? ` — you are applying for ${working.length} working days.`
+                : '.'}
+            </p>
+            {split && (
+              <div className="mt-2 space-y-2">
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="leave-paid-days" className="mb-0">
+                    Paid days
+                  </Label>
+                  <Input
+                    id="leave-paid-days"
+                    data-testid="leave-paid-days"
+                    type="number"
+                    min={1}
+                    max={working.length - 1}
+                    step={1}
+                    value={paidDays}
+                    onChange={(e) => setPaidDays(e.target.value)}
+                    className="h-9 w-20"
+                  />
+                  <span className="text-xs text-slate-500">of {working.length} working days</span>
+                </div>
+                {paidValid && paidCount > left && (
+                  <p className="text-xs text-amber-700">
+                    That is more than the {left} paid day(s) you have left.
+                  </p>
+                )}
+                {parts.length > 0 && (
+                  <ul className="space-y-0.5 text-xs text-slate-700" data-testid="leave-split-preview">
+                    {parts.map((p) => (
+                      <li key={p.start}>
+                        <Badge tone={p.paid ? 'green' : 'slate'}>
+                          {p.paid ? type?.name : unpaidType?.name}
+                        </Badge>{' '}
+                        {formatDate(p.start)}
+                        {p.end !== p.start ? ` to ${formatDate(p.end)}` : ''} · {p.days} day(s)
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {countedDays > 0 && !splitting && (
           <p className="text-xs text-slate-500" data-testid="leave-days-hint">
             Counts as <span className="font-semibold text-slate-700">{countedDays}</span>{' '}
             {countedDays === 1 ? 'day' : 'days'} against your balance.
@@ -273,7 +395,11 @@ function ApplyModal({ onClose }: { onClose: () => void }) {
           <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" data-testid="submit-leave" loading={apply.isPending}>
+          <Button
+            type="submit"
+            data-testid="submit-leave"
+            loading={apply.isPending || applySplit.isPending}
+          >
             Submit
           </Button>
         </div>
