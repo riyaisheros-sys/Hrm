@@ -112,6 +112,9 @@ export function AddEmployeePage() {
         updateProfile.mutateAsync({
           id: userId,
           phone: extra.phone.trim() || null,
+          // Saved here too: older versions of the create function ignore them.
+          ...(kraValue.trim() ? { kra_value: Number(kraValue) } : {}),
+          ...(kpiValue.trim() ? { kpi_value: Number(kpiValue) } : {}),
           ...(designationId ? { designation_id: designationId } : {}),
           ...(detailsSupported
             ? {
