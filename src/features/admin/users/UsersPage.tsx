@@ -1,7 +1,19 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import {
+  changedFields,
+  EMPLOYEE_TYPES,
+  EXPERIENCE,
+  extraFrom,
+  GENDERS,
+  MARITAL,
+  PERSONAL_KEYS,
+  personalValues,
+  WORK_KEYS,
+  type EmployeeExtra,
+} from './employeeForm'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import {
-  useCreateEmployee,
   useDeleteEmployee,
   useSetLeaveQuotas,
   useSetUserRoles,
@@ -13,7 +25,8 @@ import {
   useUsers,
   type LeaveQuotaInput,
   type UserRow,
-  uploadProfilePicture,
+  useEmployeePersonal,
+  saveEmployeePersonal,
 } from './hooks'
 import { useLeaveTypes, type LeaveType } from '@/features/leave/hooks'
 import { useRoles } from '@/features/admin/roles/hooks'
@@ -34,7 +47,6 @@ import { Pagination } from '@/components/ui/Pagination'
 import { usePagination } from '@/lib/usePagination'
 import { ColumnChips } from '@/components/ui/ColumnChips'
 import { SortFilterTh } from '@/components/ui/SortFilterTh'
-import { FileInput } from '@/components/ui/FileInput'
 import { useTableControls } from '@/lib/useTableControls'
 import { PerformancePicker } from '@/features/performance/PerformancePicker'
 import {
@@ -53,7 +65,7 @@ export function UsersPage() {
   const deleteEmployee = useDeleteEmployee()
   const toast = useToast()
   const [editing, setEditing] = useState<UserRow | null>(null)
-  const [adding, setAdding] = useState(false)
+  const navigate = useNavigate()
   const [deleting, setDeleting] = useState<UserRow | null>(null)
 
   const nameById = new Map(users.map((u) => [u.id, u.full_name || u.email]))
@@ -89,7 +101,7 @@ export function UsersPage() {
           description="View users, assign roles, departments, teams and reporting managers."
           actions={
             canManage && (
-              <Button data-testid="add-employee-button" onClick={() => setAdding(true)}>
+              <Button data-testid="add-employee-button" onClick={() => navigate('/admin/users/new')}>
                 <Plus className="size-4" /> Add employee
               </Button>
             )
@@ -238,7 +250,6 @@ export function UsersPage() {
       {editing && (
         <EditUserModal user={editing} onClose={() => setEditing(null)} allUsers={users} />
       )}
-      {adding && <AddEmployeeModal onClose={() => setAdding(false)} allUsers={users} />}
       {deleting && (
         <Modal open onClose={() => setDeleting(null)} title="Delete employee" testid="delete-modal">
           <p className="text-sm text-slate-600">
@@ -277,7 +288,7 @@ export function UsersPage() {
  * `baseline` supplies the shown value until the admin overrides a field;
  * `usedByType` (edit mode) surfaces how much is already consumed.
  */
-function LeaveQuotaFields({
+export function LeaveQuotaFields({
   types,
   baseline,
   overrides,
@@ -402,6 +413,15 @@ function EditUserModal({
     user.kpi_value != null ? String(user.kpi_value) : '',
   )
 
+  // Work and personal details (Add Employee fields).
+  const { data: personalInfo } = useEmployeePersonal(user.id)
+  const detailsSupported = 'employee_type' in user
+  const savedExtra = extraFrom(user, personalInfo?.details ?? null)
+  const [extraDraft, setExtraDraft] = useState<EmployeeExtra | null>(null)
+  const extra = extraDraft ?? savedExtra
+  const setExtra = (key: keyof EmployeeExtra, value: string) =>
+    setExtraDraft({ ...extra, [key]: value })
+
   const saving =
     updateProfile.isPending ||
     setUserRoles.isPending ||
@@ -451,6 +471,20 @@ function EditUserModal({
           email: emailChanged ? email.trim() : undefined,
           password: newPassword.trim() || undefined,
         })
+      }
+      if (extraDraft) {
+        const work = changedFields(
+          detailsSupported ? WORK_KEYS : (['phone'] as const),
+          savedExtra,
+          extraDraft,
+        )
+        if (Object.keys(work).length) await updateProfile.mutateAsync({ id: user.id, ...work })
+        if (
+          personalInfo?.supported &&
+          Object.keys(changedFields(PERSONAL_KEYS, savedExtra, extraDraft)).length
+        )
+          await saveEmployeePersonal(user.id, personalValues(extraDraft))
+        qc.invalidateQueries({ queryKey: ['employee-personal', user.id] })
       }
       toast.success('Employee updated')
       onClose()
@@ -602,6 +636,180 @@ function EditUserModal({
           </div>
         </div>
 
+        <details className="rounded-lg border border-slate-200" data-testid="user-details-section">
+          <summary className="cursor-pointer px-3 py-2 text-sm font-medium text-slate-700">
+            Work &amp; personal details
+          </summary>
+          <div className="grid gap-3 border-t border-slate-100 p-3 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="ue-phone">Mobile number</Label>
+              <Input
+                id="ue-phone"
+                data-testid="user-phone"
+                type="tel"
+                value={extra.phone}
+                onChange={(e) => setExtra('phone', e.target.value)}
+              />
+            </div>
+            {detailsSupported && (
+              <>
+            <div>
+              <Label htmlFor="ue-employee_type">Employee type</Label>
+              <Select
+                id="ue-employee_type"
+                data-testid="user-employee-type"
+                value={extra.employee_type}
+                onChange={(e) => setExtra('employee_type', e.target.value)}
+              >
+                <option value="">—</option>
+                {EMPLOYEE_TYPES.map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="ue-work_location">Location</Label>
+              <Input
+                id="ue-work_location"
+                data-testid="user-work-location"
+                type="text"
+                value={extra.work_location}
+                onChange={(e) => setExtra('work_location', e.target.value)}
+              />
+            </div>
+            <div>
+              <Label htmlFor="ue-date_of_joining">Date of joining</Label>
+              <Input
+                id="ue-date_of_joining"
+                data-testid="user-date-of-joining"
+                type="date"
+                value={extra.date_of_joining}
+                onChange={(e) => setExtra('date_of_joining', e.target.value)}
+              />
+            </div>
+            <div>
+              <Label htmlFor="ue-work_experience">Work experience</Label>
+              <Select
+                id="ue-work_experience"
+                data-testid="user-work-experience"
+                value={extra.work_experience}
+                onChange={(e) => setExtra('work_experience', e.target.value)}
+              >
+                <option value="">—</option>
+                {EXPERIENCE.map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </Select>
+            </div>
+              </>
+            )}
+            {personalInfo?.supported && (
+              <>
+            <div>
+              <Label htmlFor="ue-gender">Gender</Label>
+              <Select
+                id="ue-gender"
+                data-testid="user-gender"
+                value={extra.gender}
+                onChange={(e) => setExtra('gender', e.target.value)}
+              >
+                <option value="">—</option>
+                {GENDERS.map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="ue-date_of_birth">Date of birth</Label>
+              <Input
+                id="ue-date_of_birth"
+                data-testid="user-date-of-birth"
+                type="date"
+                value={extra.date_of_birth}
+                onChange={(e) => setExtra('date_of_birth', e.target.value)}
+              />
+            </div>
+            <div>
+              <Label htmlFor="ue-marital_status">Marital status</Label>
+              <Select
+                id="ue-marital_status"
+                data-testid="user-marital-status"
+                value={extra.marital_status}
+                onChange={(e) => setExtra('marital_status', e.target.value)}
+              >
+                <option value="">—</option>
+                {MARITAL.map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <Label htmlFor="ue-personal_email">Personal email</Label>
+              <Input
+                id="ue-personal_email"
+                data-testid="user-personal-email"
+                type="email"
+                value={extra.personal_email}
+                onChange={(e) => setExtra('personal_email', e.target.value)}
+              />
+            </div>
+            <div>
+              <Label htmlFor="ue-present_address">Present address</Label>
+              <Input
+                id="ue-present_address"
+                data-testid="user-present-address"
+                type="text"
+                value={extra.present_address}
+                onChange={(e) => setExtra('present_address', e.target.value)}
+              />
+            </div>
+            <div>
+              <Label htmlFor="ue-permanent_address">Permanent address</Label>
+              <Input
+                id="ue-permanent_address"
+                data-testid="user-permanent-address"
+                type="text"
+                value={extra.permanent_address}
+                onChange={(e) => setExtra('permanent_address', e.target.value)}
+              />
+            </div>
+            <div>
+              <Label htmlFor="ue-emergency_contact_name">Emergency contact</Label>
+              <Input
+                id="ue-emergency_contact_name"
+                data-testid="user-emergency-contact-name"
+                type="text"
+                value={extra.emergency_contact_name}
+                onChange={(e) => setExtra('emergency_contact_name', e.target.value)}
+              />
+            </div>
+            <div>
+              <Label htmlFor="ue-emergency_contact_phone">Emergency phone</Label>
+              <Input
+                id="ue-emergency_contact_phone"
+                data-testid="user-emergency-contact-phone"
+                type="tel"
+                value={extra.emergency_contact_phone}
+                onChange={(e) => setExtra('emergency_contact_phone', e.target.value)}
+              />
+            </div>
+              </>
+            )}
+            {!detailsSupported && (
+              <p className="text-xs text-amber-700 sm:col-span-2">
+                More fields appear after the pending database update.
+              </p>
+            )}
+          </div>
+        </details>
         <div>
           <Label>Roles</Label>
           <div className="grid gap-2 sm:grid-cols-2">
@@ -722,262 +930,6 @@ function EditUserModal({
           </Button>
         </div>
       </div>
-    </Modal>
-  )
-}
-
-function AddEmployeeModal({ onClose, allUsers }: { onClose: () => void; allUsers: UserRow[] }) {
-  const create = useCreateEmployee()
-  const { data: roles = [] } = useRoles()
-  const { data: departments = [] } = useDepartments()
-  const { data: teams = [] } = useTeams()
-  const { data: leaveTypes = [] } = useLeaveTypes()
-  const toast = useToast()
-
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [fullName, setFullName] = useState('')
-  const [employeeCode, setEmployeeCode] = useState('')
-  const [departmentId, setDepartmentId] = useState('')
-  const [teamId, setTeamId] = useState('')
-  const [managerId, setManagerId] = useState('')
-  const [roleIds, setRoleIds] = useState<Set<string>>(new Set())
-  const [quotaOverrides, setQuotaOverrides] = useState<Record<string, string>>({})
-  const [kraValue, setKraValue] = useState('')
-  const [kpiValue, setKpiValue] = useState('')
-  const [designationId, setDesignationId] = useState('')
-  const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set())
-  const updateProfile = useUpdateProfile()
-  const [pictureFiles, setPictureFiles] = useState<File[]>([])
-  const quotaBaseline = (t: LeaveType) => Number(t.default_annual_quota)
-
-  return (
-    <Modal open onClose={onClose} title="Add employee" testid="add-employee-modal">
-      <form
-        className="space-y-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          create.mutate(
-            {
-              email: email.trim(),
-              password,
-              fullName: fullName.trim(),
-              employeeCode: employeeCode.trim() || undefined,
-              departmentId: departmentId || null,
-              teamId: teamId || null,
-              managerId: managerId || null,
-              roleIds: [...roleIds],
-              leaveQuotas: leaveTypes.map((t) => ({
-                leaveTypeId: t.id,
-                allocated: Number(quotaOverrides[t.id] ?? quotaBaseline(t)) || 0,
-              })),
-              kra_value: kraValue.trim() ? Number(kraValue) : null,
-              kpi_value: kpiValue.trim() ? Number(kpiValue) : null,
-            },
-            {
-              onSuccess: async (created) => {
-                const picture = pictureFiles[0]
-                if (picture) await uploadProfilePicture(created.userId, picture)
-                // Designation + KRA / KPI are written straight after creation.
-                try {
-                  if (designationId)
-                    await updateProfile.mutateAsync({
-                      id: created.userId,
-                      designation_id: designationId,
-                    })
-                  if (selectedItems.size)
-                    await setUserPerformanceItems(created.userId, [...selectedItems])
-                } catch (err) {
-                  toast.error(
-                    'Employee created, but designation / KRA / KPI were not saved',
-                    (err as Error).message,
-                  )
-                }
-                toast.success('Employee created', 'Share the temporary password out-of-band.')
-                onClose()
-              },
-              onError: (err) => toast.error('Could not create employee', (err as Error).message),
-            },
-          )
-        }}
-      >
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <Label htmlFor="ne-email">Email</Label>
-            <Input
-              id="ne-email"
-              data-testid="new-emp-email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </div>
-          <div>
-            <Label htmlFor="ne-password">Temporary password</Label>
-            <Input
-              id="ne-password"
-              data-testid="new-emp-password"
-              type="text"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-          </div>
-          <div>
-            <Label htmlFor="ne-name">Full name</Label>
-            <Input
-              id="ne-name"
-              data-testid="new-emp-name"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              required
-            />
-          </div>
-          <div>
-            <Label htmlFor="ne-code">Employee code</Label>
-            <Input
-              id="ne-code"
-              data-testid="new-emp-code"
-              value={employeeCode}
-              onChange={(e) => setEmployeeCode(e.target.value)}
-            />
-          </div>
-          <div>
-            <Label htmlFor="ne-dept">Department</Label>
-            <Select
-              id="ne-dept"
-              data-testid="new-emp-dept"
-              value={departmentId}
-              onChange={(e) => setDepartmentId(e.target.value)}
-            >
-              <option value="">— None —</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <Label htmlFor="ne-team">Team</Label>
-            <Select
-              id="ne-team"
-              data-testid="new-emp-team"
-              value={teamId}
-              onChange={(e) => setTeamId(e.target.value)}
-            >
-              <option value="">— None —</option>
-              {teams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div className="col-span-2">
-            <Label htmlFor="ne-manager">Reporting manager</Label>
-            <Select
-              id="ne-manager"
-              data-testid="new-emp-manager"
-              value={managerId}
-              onChange={(e) => setManagerId(e.target.value)}
-            >
-              <option value="">— None —</option>
-              {allUsers.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.full_name || u.email}
-                </option>
-              ))}
-            </Select>
-          </div>
-        </div>
-        <div>
-          <Label htmlFor="new-emp-picture">Profile picture</Label>
-          <FileInput
-            id="new-emp-picture"
-            testid="new-emp-picture"
-            accept="image/*"
-            files={pictureFiles}
-            onChange={setPictureFiles}
-            hint="JPG or PNG"
-          />
-        </div>
-        <div>
-          <Label>Roles</Label>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {roles.map((r) => (
-              <Checkbox
-                key={r.id}
-                id={`new-emp-role-${r.slug}`}
-                data-testid={`new-emp-role-${r.slug}`}
-                label={r.name}
-                checked={roleIds.has(r.id)}
-                onChange={(e) =>
-                  setRoleIds((prev) => {
-                    const next = new Set(prev)
-                    if (e.target.checked) next.add(r.id)
-                    else next.delete(r.id)
-                    return next
-                  })
-                }
-              />
-            ))}
-          </div>
-        </div>
-        <PerformancePicker
-          idPrefix="new-emp"
-          departmentId={departmentId}
-          designationId={designationId}
-          selected={selectedItems}
-          onDesignationChange={(id, defaults) => {
-            setDesignationId(id)
-            if (id) setSelectedItems(defaults)
-          }}
-          onSelectedChange={setSelectedItems}
-        />
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <Label htmlFor="ne-kra">KRA target (number)</Label>
-            <Input
-              id="ne-kra"
-              data-testid="new-emp-kra"
-              type="number"
-              inputMode="decimal"
-              placeholder="e.g. 20"
-              value={kraValue}
-              onChange={(e) => setKraValue(e.target.value)}
-            />
-          </div>
-          <div>
-            <Label htmlFor="ne-kpi">KPI target (number)</Label>
-            <Input
-              id="ne-kpi"
-              data-testid="new-emp-kpi"
-              type="number"
-              inputMode="decimal"
-              placeholder="e.g. 85"
-              value={kpiValue}
-              onChange={(e) => setKpiValue(e.target.value)}
-            />
-          </div>
-        </div>
-        <LeaveQuotaFields
-          types={leaveTypes}
-          baseline={quotaBaseline}
-          overrides={quotaOverrides}
-          onChange={(typeId, value) => setQuotaOverrides((prev) => ({ ...prev, [typeId]: value }))}
-          testPrefix="new-quota"
-        />
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" data-testid="create-employee-submit" loading={create.isPending}>
-            Create employee
-          </Button>
-        </div>
-      </form>
     </Modal>
   )
 }

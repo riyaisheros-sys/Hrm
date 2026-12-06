@@ -35,6 +35,7 @@ import { usePagination } from '@/lib/usePagination'
 import { SortFilterTh } from '@/components/ui/SortFilterTh'
 import { useTableControls } from '@/lib/useTableControls'
 import { LeaveDecisionModal } from './LeaveDecisionModal'
+import { EditLeaveModal } from './EditLeaveModal'
 
 const STATUS_TONE = {
   pending: 'amber',
@@ -64,6 +65,8 @@ export function LeaveApprovalsPage() {
   const toast = useToast()
   const [remarkReq, setRemarkReq] = useState<LeaveRequestRow | null>(null)
   const [deleteReq, setDeleteReq] = useState<LeaveRequestRow | null>(null)
+  const [editReq, setEditReq] = useState<LeaveRequestRow | null>(null)
+  const canEditLeave = hasPermission('leave.approve')
   const [decisionReq, setDecisionReq] = useState<{
     request: LeaveRequestRow
     decision: 'approved' | 'rejected'
@@ -138,6 +141,17 @@ export function LeaveApprovalsPage() {
                     >
                       <Check className="size-4" /> Approve
                     </Button>
+                    {canEditLeave && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        data-testid="edit-pending-leave"
+                        aria-label="Edit leave request"
+                        onClick={() => setEditReq(r)}
+                      >
+                        <Pencil className="size-4" />
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="danger"
@@ -211,6 +225,17 @@ export function LeaveApprovalsPage() {
                   </Td>
                   <Td>
                     <div className="flex gap-1">
+                      {canEditLeave && (r.status === 'pending' || r.status === 'approved') && (
+                        <button
+                          type="button"
+                          data-testid={`edit-leave-${r.id}`}
+                          aria-label={`Edit leave request for ${r.requester?.full_name}`}
+                          className="rounded-md p-1 text-slate-400 hover:text-brand-600"
+                          onClick={() => setEditReq(r)}
+                        >
+                          <Pencil className="size-4" />
+                        </button>
+                      )}
                       <button
                         data-testid={`remark-leave-${r.requester?.email}`}
                         aria-label={`Add remark for ${r.requester?.full_name}`}
@@ -237,6 +262,7 @@ export function LeaveApprovalsPage() {
         <Pagination {...allPage} testid="leave-all-pagination" />
       </section>
 
+      {editReq && <EditLeaveModal request={editReq} onClose={() => setEditReq(null)} />}
       {remarkReq && <RemarkModal request={remarkReq} onClose={() => setRemarkReq(null)} />}
       {deleteReq && (
         <ConfirmDialog

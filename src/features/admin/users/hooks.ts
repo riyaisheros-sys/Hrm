@@ -39,6 +39,51 @@ export interface ProfileUpdate {
   kpi_value?: number | null
   designation_id?: string | null
   attendance_exempt?: boolean | null
+  phone?: string | null
+  employee_type?: string | null
+  work_location?: string | null
+  date_of_joining?: string | null
+  work_experience?: string | null
+}
+
+/** Private personal details (the employee and user admins only). */
+export interface EmployeePersonal {
+  gender: string | null
+  date_of_birth: string | null
+  marital_status: string | null
+  personal_email: string | null
+  present_address: string | null
+  permanent_address: string | null
+  emergency_contact_name: string | null
+  emergency_contact_phone: string | null
+}
+const personalTable = () => supabase.from('employee_personal_details' as 'assets')
+
+/** `supported` is false until the employee-details database update is applied. */
+export function useEmployeePersonal(userId: string | null) {
+  return useQuery({
+    queryKey: ['employee-personal', userId],
+    enabled: !!userId,
+    queryFn: async () => {
+      const { data, error } = await personalTable()
+        .select('*')
+        .eq('user_id' as 'id', userId!)
+        .maybeSingle()
+      if (error) {
+        if (['42P01', 'PGRST205'].includes(error.code)) return { supported: false, details: null }
+        throw error
+      }
+      return { supported: true, details: data as unknown as EmployeePersonal | null }
+    },
+  })
+}
+
+export async function saveEmployeePersonal(userId: string, values: EmployeePersonal) {
+  const { error } = await personalTable().upsert(
+    { user_id: userId, ...values } as never,
+    { onConflict: 'user_id' },
+  )
+  if (error) throw error
 }
 
 export async function uploadProfilePicture(userId: string, file: File) {
@@ -59,7 +104,8 @@ export function useUpdateProfile() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async ({ id, ...fields }: ProfileUpdate) => {
-      const { error } = await supabase.from('profiles').update(fields).eq('id', id)
+      // Newer columns are not in the generated types yet.
+      const { error } = await supabase.from('profiles').update(fields as never).eq('id', id)
       if (error) throw error
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['users'] }),
@@ -72,6 +118,7 @@ export interface LeaveQuotaInput {
 }
 
 export interface NewEmployee {
+  // Work and personal details are saved right after the account is created.
   email: string
   password: string
   fullName: string

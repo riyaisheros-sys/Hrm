@@ -131,6 +131,8 @@ export function SalaryPage() {
                               department: me?.department_id
                                 ? names?.departments.get(me.department_id)
                                 : null,
+                              date_of_joining: (profile as { date_of_joining?: string | null } | null)
+                                ?.date_of_joining,
                             },
                             pay: payInfo?.details,
                             components,

@@ -5,6 +5,7 @@ import { RequirePermission } from '@/features/rbac/RequirePermission'
 import { DashboardPage } from '@/pages/DashboardPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { UsersPage } from '@/features/admin/users/UsersPage'
+import { AddEmployeePage } from '@/features/admin/users/AddEmployeePage'
 import { RolesPage } from '@/features/admin/roles/RolesPage'
 import { HierarchyPage } from '@/features/admin/hierarchy/HierarchyPage'
 import { AuditPage } from '@/features/admin/audit/AuditPage'
@@ -274,6 +275,14 @@ export function App() {
           element={
             <RequirePermission perm="users.manage">
               <EmployeePanelPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/admin/users/new"
+          element={
+            <RequirePermission perm="users.manage">
+              <AddEmployeePage />
             </RequirePermission>
           }
         />

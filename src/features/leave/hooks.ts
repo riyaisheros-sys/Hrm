@@ -142,6 +142,41 @@ export function useApplySplitLeave() {
   })
 }
 
+/** Change a leave request (own pending; an approver also edits approved ones). */
+export function useEditLeave() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: {
+      id: string
+      leaveTypeId: string
+      startDate: string
+      endDate: string
+      duration: LeaveDuration
+      reason: string
+      remarks?: string
+    }) => {
+      const { error } = await supabase.rpc('edit_leave_request' as never, {
+        p_request: input.id,
+        p_leave_type: input.leaveTypeId,
+        p_start: input.startDate,
+        p_end: input.endDate,
+        p_duration: input.duration,
+        p_reason: input.reason,
+        p_remarks: input.remarks ?? null,
+      } as never)
+      if (error) {
+        if (error.code === 'PGRST202')
+          throw new Error('Editing leave needs the pending database update.')
+        throw error
+      }
+    },
+    onSuccess: () => {
+      for (const key of ['my-leave', 'leave-all', 'leave-approvals', 'my-balances'])
+        qc.invalidateQueries({ queryKey: [key] })
+    },
+  })
+}
+
 export function useCancelLeave() {
   const qc = useQueryClient()
   return useMutation({

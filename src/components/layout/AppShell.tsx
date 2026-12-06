@@ -42,6 +42,7 @@ import { useViewMode } from '@/features/view-mode/view-mode-context'
 import { HealthBadge } from '@/features/health/HealthBadge'
 import { SidebarCustomizer } from './SidebarCustomizer'
 import { useSidebarPreferences } from './sidebar-preferences'
+import { NewVersionBanner } from './NewVersionBanner'
 import {
   groupForNav,
   isMastersOnlyRoute,
@@ -508,6 +509,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
         </header>
 
+        <NewVersionBanner />
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8" data-testid="app-main">
           {onMastersPage && (
             <Link

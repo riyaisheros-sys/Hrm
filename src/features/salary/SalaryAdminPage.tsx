@@ -93,6 +93,7 @@ export function SalaryAdminPage() {
         code: user?.employee_code,
         designation: person?.designation,
         department: user?.department_id ? names?.departments.get(user.department_id) : null,
+        date_of_joining: (user as { date_of_joining?: string | null } | undefined)?.date_of_joining,
       },
       pay: payInfo?.details,
       components: parseComponents(salaryProfile?.components),

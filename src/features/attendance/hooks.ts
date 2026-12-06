@@ -63,6 +63,59 @@ export function useMyAttendance(workDate: string) {
   })
 }
 
+/** The signed-in user's attendance days and punches for a date range. */
+export function useMyAttendanceRange(from: string, to: string) {
+  const { user } = useAuth()
+  return useQuery({
+    queryKey: ['attendance-range', user?.id, from, to],
+    enabled: !!user && !!from && !!to,
+    queryFn: async () => {
+      const [days, punches] = await Promise.all([
+        supabase
+          .from('attendance_days')
+          .select('*')
+          .eq('user_id', user!.id)
+          .gte('work_date', from)
+          .lte('work_date', to),
+        supabase
+          .from('attendance_punches')
+          .select('id,work_date,punch_type,punched_at')
+          .eq('user_id', user!.id)
+          .gte('work_date', from)
+          .lte('work_date', to)
+          .order('punched_at', { ascending: true }),
+      ])
+      if (days.error) throw days.error
+      if (punches.error) throw punches.error
+      return {
+        days: (days.data ?? []) as AttendanceDay[],
+        punches: (punches.data ?? []) as Pick<AttendancePunch, 'id' | 'work_date' | 'punch_type' | 'punched_at'>[],
+      }
+    },
+  })
+}
+
+/**
+ * This month's attendance of the people who report to the signed-in user, or
+ * null when they have none or may not see others' attendance.
+ */
+export function useTeamAttendance(reportIds: string[], from: string, to: string) {
+  return useQuery({
+    queryKey: ['team-attendance', reportIds.join(','), from, to],
+    enabled: reportIds.length > 0 && !!from && !!to,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('attendance_days')
+        .select('user_id,status,worked_minutes,is_late')
+        .in('user_id', reportIds)
+        .gte('work_date', from)
+        .lte('work_date', to)
+      if (error) return null
+      return data ?? []
+    },
+  })
+}
+
 export function usePunch() {
   const qc = useQueryClient()
   return useMutation({

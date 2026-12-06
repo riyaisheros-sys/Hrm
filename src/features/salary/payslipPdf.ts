@@ -49,6 +49,8 @@ export interface PayslipInput {
     code?: string | null
     designation?: string | null
     department?: string | null
+    /** From the employee record; used when pay details have no joining date. */
+    date_of_joining?: string | null
   }
   pay?: PayDetails | null
   components?: SalaryComponent[]
@@ -124,7 +126,9 @@ export async function buildPayslip(input: PayslipInput): Promise<jsPDF> {
     code: employee.code,
     designation: employee.designation,
     department: employee.department,
-    date_of_joining: pay?.date_of_joining ? formatDate(pay.date_of_joining) : null,
+    date_of_joining: (pay?.date_of_joining ?? employee.date_of_joining)
+      ? formatDate(pay?.date_of_joining ?? employee.date_of_joining)
+      : null,
     pan: pay?.pan,
     uan: pay?.uan,
     pf_no: pay?.pf_no,

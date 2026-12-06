@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 import {
   DURATION_FACTOR,
   DURATION_LABEL,
@@ -29,6 +29,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import type { LeaveRequestRow } from './hooks'
 import { splitLeave, workingDates } from './split'
+import { EditLeaveModal } from './EditLeaveModal'
 import { formatDate } from '@/lib/format'
 
 const STATUS_TONE = {
@@ -47,6 +48,7 @@ export function LeavePage() {
   const toast = useToast()
   const [applyOpen, setApplyOpen] = useState(false)
   const [deleting, setDeleting] = useState<LeaveRequestRow | null>(null)
+  const [editing, setEditing] = useState<LeaveRequestRow | null>(null)
 
   const totalAllocated = balances.reduce((s, b) => s + Number(b.allocated), 0)
   const totalUsed = balances.reduce((s, b) => s + Number(b.used), 0)
@@ -141,6 +143,17 @@ export function LeavePage() {
                   <div className="flex items-center gap-2">
                     {r.status === 'pending' && (
                       <button
+                        type="button"
+                        data-testid="edit-leave"
+                        aria-label="Edit leave request"
+                        className="rounded p-1 text-slate-400 hover:text-brand-600"
+                        onClick={() => setEditing(r)}
+                      >
+                        <Pencil className="size-4" />
+                      </button>
+                    )}
+                    {r.status === 'pending' && (
+                      <button
                         data-testid="cancel-leave"
                         className="text-xs font-medium text-slate-500 hover:text-red-600"
                         onClick={() => cancel.mutate(r.id, { onSuccess: () => toast.info('Leave cancelled') })}
@@ -167,6 +180,7 @@ export function LeavePage() {
       )}
 
       {applyOpen && <ApplyModal onClose={() => setApplyOpen(false)} />}
+      {editing && <EditLeaveModal request={editing} onClose={() => setEditing(null)} />}
       {deleting && (
         <ConfirmDialog
           title="Delete leave request"
