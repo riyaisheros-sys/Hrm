@@ -31,7 +31,8 @@ export const SYSTEM_METRICS: { value: string; label: string; logic: string }[] =
   {
     value: 'planning_discipline',
     label: 'Planning discipline',
-    logic: 'Planning entries made on time ÷ all planning entries (late = entered after the slot ended)',
+    logic:
+      'Planning entries made on time ÷ all planning entries (late = entered after the slot ended)',
   },
 ]
 export const metricLabel = (value: string | null) =>
@@ -122,12 +123,16 @@ export function useSaveDesignation() {
       if (!input.name.trim()) throw new Error('Designation name is required')
       if (!input.department_id) throw new Error('Pick a department')
       const values = { department_id: input.department_id, name: input.name.trim() }
-      const { error } = input.id
-        ? await supabase.from('designations').update(values).eq('id', input.id)
-        : await supabase.from('designations').insert(values)
+      const { data, error } = input.id
+        ? await supabase.from('designations').update(values).eq('id', input.id).select('id')
+        : await supabase.from('designations').insert(values).select('id')
       if (error) throw error
+      if (!data?.length) throw new Error('Not allowed to change designations')
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['designations'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['designations'] })
+      qc.invalidateQueries({ queryKey: ['users'] })
+    },
   })
 }
 
@@ -235,13 +240,19 @@ export function useAppraisalScorecard(appraisalId: string | null) {
     queryKey: ['appraisal-scorecard', appraisalId],
     enabled: !!appraisalId,
     queryFn: async () => {
-      const init = await supabase.rpc('init_appraisal_items' as never, {
-        p_appraisal: appraisalId,
-      } as never)
+      const init = await supabase.rpc(
+        'init_appraisal_items' as never,
+        {
+          p_appraisal: appraisalId,
+        } as never,
+      )
       if (init.error) throw init.error
-      const roles = await supabase.rpc('appraisal_scoring_roles' as never, {
-        p_appraisal: appraisalId,
-      } as never)
+      const roles = await supabase.rpc(
+        'appraisal_scoring_roles' as never,
+        {
+          p_appraisal: appraisalId,
+        } as never,
+      )
       if (roles.error) throw roles.error
       const { data, error } = await supabase
         .from('appraisal_item_scores')
@@ -271,12 +282,15 @@ export function useSaveAppraisalScores(appraisalId: string) {
       }>,
     ) => {
       for (const change of changes) {
-        const { error } = await supabase.rpc('save_appraisal_item_score' as never, {
-          p_score: change.scoreId,
-          p_role: change.role,
-          p_value: change.value,
-          p_remarks: change.remarks,
-        } as never)
+        const { error } = await supabase.rpc(
+          'save_appraisal_item_score' as never,
+          {
+            p_score: change.scoreId,
+            p_role: change.role,
+            p_value: change.value,
+            p_remarks: change.remarks,
+          } as never,
+        )
         if (error) throw error
       }
     },
@@ -302,7 +316,9 @@ export function useTeamAppraisals() {
       if (!reports?.length) return []
       const { data, error } = await supabase
         .from('appraisals')
-        .select('id,user_id,overall_score,cycle:appraisal_cycles(name,period_start,period_end,status)')
+        .select(
+          'id,user_id,overall_score,cycle:appraisal_cycles(name,period_start,period_end,status)',
+        )
         .in(
           'user_id',
           reports.map((r) => r.id),

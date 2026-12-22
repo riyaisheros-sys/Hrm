@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 import {
   useCreateRole,
   useDeleteRole,
+  useUpdateRole,
   usePermissionsCatalog,
   useRolePermissionIds,
   useRoles,
@@ -64,6 +65,7 @@ export function RolesPage() {
   const toggle = useToggleRolePermission()
 
   const [modalOpen, setModalOpen] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
   const [fieldModule, setFieldModule] = useState('attendance')
   const { data: fieldAccess = new Map<string, boolean>() } = useRoleFieldAccess(
     selected?.id ?? null,
@@ -124,13 +126,25 @@ export function RolesPage() {
                   <h2 className="text-lg font-semibold text-slate-900">{selected.name}</h2>
                   <p className="text-sm text-slate-500">{selected.description || selected.slug}</p>
                 </div>
-                {canManage && !selected.is_system && (
-                  <DeleteRoleButton
-                    id={selected.id}
-                    slug={selected.slug}
-                    onDeleted={() => setSelectedId(null)}
-                  />
-                )}
+                <div className="flex gap-2">
+                  {canManage && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      data-testid="edit-role-button"
+                      onClick={() => setEditOpen(true)}
+                    >
+                      <Pencil className="size-4" /> Edit
+                    </Button>
+                  )}
+                  {canManage && !selected.is_system && (
+                    <DeleteRoleButton
+                      id={selected.id}
+                      slug={selected.slug}
+                      onDeleted={() => setSelectedId(null)}
+                    />
+                  )}
+                </div>
               </div>
 
               <div className="space-y-5">
@@ -216,6 +230,9 @@ export function RolesPage() {
       </div>
 
       <NewRoleModal open={modalOpen} onClose={() => setModalOpen(false)} />
+      {editOpen && selected && (
+        <EditRoleModal key={selected.id} role={selected} onClose={() => setEditOpen(false)} />
+      )}
     </div>
   )
 }
@@ -326,6 +343,72 @@ function NewRoleModal({ open, onClose }: { open: boolean; onClose: () => void })
           </Button>
           <Button type="submit" data-testid="create-role-submit" loading={create.isPending}>
             Create role
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+function EditRoleModal({
+  role,
+  onClose,
+}: {
+  role: { id: string; name: string; slug: string; description: string | null }
+  onClose: () => void
+}) {
+  const update = useUpdateRole()
+  const toast = useToast()
+  const [name, setName] = useState(role.name)
+  const [description, setDescription] = useState(role.description ?? '')
+
+  return (
+    <Modal open onClose={onClose} title="Edit role" testid="edit-role-modal">
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          update.mutate(
+            { id: role.id, name, description },
+            {
+              onSuccess: () => {
+                toast.success('Role saved')
+                onClose()
+              },
+              onError: (err) => toast.error('Could not save role', (err as Error).message),
+            },
+          )
+        }}
+      >
+        <div>
+          <Label htmlFor="edit-role-name">Name</Label>
+          <Input
+            id="edit-role-name"
+            data-testid="edit-role-name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
+          />
+          <p className="mt-1 text-xs text-slate-500">
+            Internal key <code>{role.slug}</code> stays the same, so permissions and users are
+            unaffected.
+          </p>
+        </div>
+        <div>
+          <Label htmlFor="edit-role-desc">Description</Label>
+          <Textarea
+            id="edit-role-desc"
+            rows={2}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" data-testid="save-role" loading={update.isPending}>
+            Save
           </Button>
         </div>
       </form>

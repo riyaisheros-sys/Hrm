@@ -51,17 +51,34 @@ export function useUpdateTicket() {
       status?: Ticket['status']
       escalated?: boolean
       assignedTo?: string | null
+      subject?: string
+      description?: string
+      category?: string
+      priority?: string
     }) => {
       const patch: {
         status?: Ticket['status']
         escalated?: boolean
         assigned_to?: string | null
+        subject?: string
+        description?: string | null
+        category?: string
+        priority?: string
       } = {}
       if (input.status) patch.status = input.status
       if (input.escalated != null) patch.escalated = input.escalated
       if (input.assignedTo !== undefined) patch.assigned_to = input.assignedTo
-      const { error } = await supabase.from('tickets').update(patch).eq('id', input.id)
+      if (input.subject !== undefined) patch.subject = input.subject.trim()
+      if (input.description !== undefined) patch.description = input.description.trim() || null
+      if (input.category !== undefined) patch.category = input.category
+      if (input.priority !== undefined) patch.priority = input.priority
+      const { data, error } = await supabase
+        .from('tickets')
+        .update(patch)
+        .eq('id', input.id)
+        .select('id')
       if (error) throw error
+      if (!data?.length) throw new Error('Not allowed to edit this ticket')
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['tickets'] }),
   })

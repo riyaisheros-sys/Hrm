@@ -86,7 +86,9 @@ function ItemMaster({ kind, items }: { kind: ItemKind; items: PerformanceItem[] 
               },
               {
                 onSuccess: () => {
-                  toast.success(editing ? `${kind.toUpperCase()} updated` : `${kind.toUpperCase()} added`)
+                  toast.success(
+                    editing ? `${kind.toUpperCase()} updated` : `${kind.toUpperCase()} added`,
+                  )
                   setName('')
                   setMetric('')
                   setEditing(null)
@@ -271,6 +273,7 @@ function DesignationSection({ items }: { items: PerformanceItem[] }) {
   const [deptFilter, setDeptFilter] = useState('')
   const [editing, setEditing] = useState<Designation | null>(null)
   const [deleting, setDeleting] = useState<Designation | null>(null)
+  const [renaming, setRenaming] = useState<Designation | null>(null)
 
   const deptName = useMemo(() => new Map(departments.map((d) => [d.id, d.name])), [departments])
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items])
@@ -280,8 +283,9 @@ function DesignationSection({ items }: { items: PerformanceItem[] }) {
         .filter((d) => !deptFilter || d.department_id === deptFilter)
         .sort(
           (a, b) =>
-            (deptName.get(a.department_id) ?? '').localeCompare(deptName.get(b.department_id) ?? '') ||
-            a.name.localeCompare(b.name),
+            (deptName.get(a.department_id) ?? '').localeCompare(
+              deptName.get(b.department_id) ?? '',
+            ) || a.name.localeCompare(b.name),
         ),
     [designations, deptFilter, deptName],
   )
@@ -422,6 +426,16 @@ function DesignationSection({ items }: { items: PerformanceItem[] }) {
                         </Button>
                         <button
                           type="button"
+                          aria-label={`Rename ${d.name}`}
+                          title="Rename / change department"
+                          data-testid="designation-rename"
+                          className="hover:text-brand-600 text-slate-400"
+                          onClick={() => setRenaming(d)}
+                        >
+                          <Pencil className="size-4" />
+                        </button>
+                        <button
+                          type="button"
                           aria-label={`Delete ${d.name}`}
                           className="text-slate-400 hover:text-red-600"
                           onClick={() => setDeleting(d)}
@@ -444,6 +458,14 @@ function DesignationSection({ items }: { items: PerformanceItem[] }) {
             items={items}
             selected={defaults.get(editing.id) ?? new Set<string>()}
             onClose={() => setEditing(null)}
+          />
+        )}
+        {renaming && (
+          <RenameDesignationModal
+            key={renaming.id}
+            designation={renaming}
+            departments={departments}
+            onClose={() => setRenaming(null)}
           />
         )}
         {deleting && (
@@ -494,7 +516,7 @@ function DesignationDefaultsModal({
     const list = items.filter((i) => i.kind === kind && i.is_active)
     return (
       <div>
-        <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+        <p className="mb-1 text-xs font-semibold tracking-wide text-slate-500 uppercase">
           {kind.toUpperCase()} — selection from master
         </p>
         {list.length === 0 ? (
@@ -550,6 +572,77 @@ function DesignationDefaultsModal({
           <Button onClick={onClose}>Done</Button>
         </div>
       </div>
+    </Modal>
+  )
+}
+
+function RenameDesignationModal({
+  designation,
+  departments,
+  onClose,
+}: {
+  designation: Designation
+  departments: { id: string; name: string }[]
+  onClose: () => void
+}) {
+  const save = useSaveDesignation()
+  const toast = useToast()
+  const [name, setName] = useState(designation.name)
+  const [departmentId, setDepartmentId] = useState(designation.department_id)
+  return (
+    <Modal open onClose={onClose} title="Edit designation" testid="designation-rename-modal">
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save.mutate(
+            { id: designation.id, department_id: departmentId, name },
+            {
+              onSuccess: () => {
+                toast.success('Designation saved')
+                onClose()
+              },
+              onError: (err) => toast.error('Save failed', (err as Error).message),
+            },
+          )
+        }}
+      >
+        <div>
+          <Label htmlFor="rename-desig-dept">Department</Label>
+          <Select
+            id="rename-desig-dept"
+            value={departmentId}
+            onChange={(e) => setDepartmentId(e.target.value)}
+          >
+            {departments.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div>
+          <Label htmlFor="rename-desig-name">Designation</Label>
+          <Input
+            id="rename-desig-name"
+            data-testid="designation-rename-input"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
+          />
+          <p className="mt-1 text-xs text-slate-500">
+            Employees with this designation and its default KRA / KPI stay linked.
+          </p>
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" data-testid="designation-rename-save" loading={save.isPending}>
+            Save
+          </Button>
+        </div>
+      </form>
     </Modal>
   )
 }

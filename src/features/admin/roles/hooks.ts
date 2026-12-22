@@ -57,6 +57,23 @@ export function useCreateRole() {
   })
 }
 
+/** Rename a role or change its description; the slug (what the app checks) stays. */
+export function useUpdateRole() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { id: string; name: string; description: string }) => {
+      const { data, error } = await supabase
+        .from('roles')
+        .update({ name: input.name.trim(), description: input.description.trim() || null })
+        .eq('id', input.id)
+        .select('id')
+      if (error) throw error
+      if (!data?.length) throw new Error('Not allowed to edit roles')
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['roles'] }),
+  })
+}
+
 export function useDeleteRole() {
   const qc = useQueryClient()
   return useMutation({

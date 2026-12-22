@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AlertTriangle, ArrowUpCircle, Plus, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowUpCircle, Pencil, Plus, Trash2 } from 'lucide-react'
 import {
   isSlaBreached,
   useDeleteTicket,
@@ -27,6 +27,7 @@ import { Textarea } from '@/components/ui/Textarea'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { formatDateTime } from '@/lib/format'
 import { useMasterItems } from '@/features/admin/masters/hooks'
+import { Modal } from '@/components/ui/Modal'
 const STATUSES: Ticket['status'][] = ['open', 'in_progress', 'resolved', 'closed']
 const STATUS_TONE = {
   open: 'amber',
@@ -64,6 +65,7 @@ export function HelpdeskPage() {
   const [priority, setPriority] = useState('medium')
   const [description, setDescription] = useState('')
   const [deleting, setDeleting] = useState<Ticket | null>(null)
+  const [editing, setEditing] = useState<Ticket | null>(null)
 
   return (
     <div data-testid="helpdesk-page">
@@ -150,13 +152,27 @@ export function HelpdeskPage() {
       <Table data-testid="tickets-table">
         <Thead>
           <tr>
-            <SortFilterTh controls={controls} k="subject">Subject</SortFilterTh>
-            <SortFilterTh controls={controls} k="category">Category</SortFilterTh>
-            <SortFilterTh controls={controls} k="raisedBy">Raised by</SortFilterTh>
-            <SortFilterTh controls={controls} k="assignedTo">Assigned to</SortFilterTh>
-            <SortFilterTh controls={controls} k="created" filterable={false}>Created</SortFilterTh>
-            <SortFilterTh controls={controls} k="closed" filterable={false}>Closed</SortFilterTh>
-            <SortFilterTh controls={controls} k="status">Status</SortFilterTh>
+            <SortFilterTh controls={controls} k="subject">
+              Subject
+            </SortFilterTh>
+            <SortFilterTh controls={controls} k="category">
+              Category
+            </SortFilterTh>
+            <SortFilterTh controls={controls} k="raisedBy">
+              Raised by
+            </SortFilterTh>
+            <SortFilterTh controls={controls} k="assignedTo">
+              Assigned to
+            </SortFilterTh>
+            <SortFilterTh controls={controls} k="created" filterable={false}>
+              Created
+            </SortFilterTh>
+            <SortFilterTh controls={controls} k="closed" filterable={false}>
+              Closed
+            </SortFilterTh>
+            <SortFilterTh controls={controls} k="status">
+              Status
+            </SortFilterTh>
             <Th>SLA</Th>
             {hasActions && <Th className="text-right">Actions</Th>}
           </tr>
@@ -237,6 +253,17 @@ export function HelpdeskPage() {
                         </Select>
                       </>
                     )}
+                    {canEdit && (
+                      <button
+                        data-testid="edit-ticket"
+                        aria-label={`Edit ${t.subject}`}
+                        title="Edit ticket"
+                        className="hover:text-brand-600 text-slate-400"
+                        onClick={() => setEditing(t)}
+                      >
+                        <Pencil className="size-4" />
+                      </button>
+                    )}
                     {canEdit && !t.escalated && (
                       <button
                         data-testid="escalate-ticket"
@@ -269,6 +296,14 @@ export function HelpdeskPage() {
         </Tbody>
       </Table>
       <Pagination {...ticketsPage} testid="tickets-pagination" />
+      {editing && (
+        <EditTicketModal
+          key={editing.id}
+          ticket={editing}
+          categories={categories.filter((c) => c.is_active).map((c) => c.name)}
+          onClose={() => setEditing(null)}
+        />
+      )}
       {deleting && (
         <ConfirmDialog
           title="Delete helpdesk ticket"
@@ -292,5 +327,102 @@ export function HelpdeskPage() {
         />
       )}
     </div>
+  )
+}
+
+function EditTicketModal({
+  ticket,
+  categories,
+  onClose,
+}: {
+  ticket: Ticket
+  categories: string[]
+  onClose: () => void
+}) {
+  const update = useUpdateTicket()
+  const toast = useToast()
+  const [subject, setSubject] = useState(ticket.subject)
+  const [category, setCategory] = useState(ticket.category)
+  const [priority, setPriority] = useState(ticket.priority)
+  const [description, setDescription] = useState(ticket.description ?? '')
+  const categoryOptions = categories.includes(ticket.category)
+    ? categories
+    : [ticket.category, ...categories]
+
+  return (
+    <Modal open onClose={onClose} title="Edit ticket" testid="edit-ticket-modal">
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          update.mutate(
+            { id: ticket.id, subject, category, priority, description },
+            {
+              onSuccess: () => {
+                toast.success('Ticket saved')
+                onClose()
+              },
+              onError: (err) => toast.error('Save failed', (err as Error).message),
+            },
+          )
+        }}
+      >
+        <div>
+          <Label htmlFor="edit-ticket-subject">Subject</Label>
+          <Input
+            id="edit-ticket-subject"
+            data-testid="edit-ticket-subject"
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+            required
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <Label htmlFor="edit-ticket-category">Category</Label>
+            <Select
+              id="edit-ticket-category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+            >
+              {categoryOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <Label htmlFor="edit-ticket-priority">Priority</Label>
+            <Select
+              id="edit-ticket-priority"
+              value={priority}
+              onChange={(e) => setPriority(e.target.value)}
+            >
+              <option value="low">low</option>
+              <option value="medium">medium</option>
+              <option value="high">high</option>
+            </Select>
+          </div>
+        </div>
+        <div>
+          <Label htmlFor="edit-ticket-desc">Description</Label>
+          <Textarea
+            id="edit-ticket-desc"
+            rows={4}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" data-testid="save-ticket" loading={update.isPending}>
+            Save
+          </Button>
+        </div>
+      </form>
+    </Modal>
   )
 }
