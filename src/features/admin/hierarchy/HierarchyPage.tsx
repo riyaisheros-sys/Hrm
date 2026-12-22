@@ -6,6 +6,8 @@ import {
   useCreateTeam,
   useDeleteDepartment,
   useDeleteTeam,
+  useUpdateDepartment,
+  useUpdateTeam,
   useDepartments,
   useSaveCompany,
   useTeams,
@@ -29,6 +31,11 @@ import { StickyHeader } from '@/components/ui/StickyHeader'
 import { SortFilterTh } from '@/components/ui/SortFilterTh'
 import { useTableControls } from '@/lib/useTableControls'
 import { cn } from '@/lib/cn'
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+
+type DeptEdit = { id: string; name: string; company_id: string }
+type TeamEdit = { id: string; name: string; department_id: string }
+type PendingDelete = { kind: 'department' | 'team'; id: string; name: string }
 
 export function HierarchyPage() {
   const { hasPermission } = useProfile()
@@ -46,6 +53,9 @@ export function HierarchyPage() {
 
   const [deptModal, setDeptModal] = useState(false)
   const [teamModal, setTeamModal] = useState(false)
+  const [editDept, setEditDept] = useState<DeptEdit | null>(null)
+  const [editTeam, setEditTeam] = useState<TeamEdit | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null)
   const [companyName, setCompanyName] = useState('')
   const [editingCompanyId, setEditingCompanyId] = useState<string | undefined>()
   const [deptFilter, setDeptFilter] = useState('')
@@ -481,34 +491,56 @@ export function HierarchyPage() {
                     <Td>
                       <div className="flex justify-end gap-1">
                         {canManage && r.teamId && (
-                          <button
-                            aria-label={`Delete team ${r.teamName}`}
-                            title={`Delete team ${r.teamName}`}
-                            className="text-slate-400 hover:text-red-600"
-                            onClick={() =>
-                              delTeam.mutate(r.teamId!, {
-                                onError: (e) =>
-                                  toast.error('Delete failed', (e as Error).message),
-                              })
-                            }
-                          >
-                            <Trash2 className="size-4" />
-                          </button>
+                          <>
+                            <button
+                              aria-label={`Edit team ${r.teamName}`}
+                              title={`Edit team ${r.teamName}`}
+                              data-testid="edit-team-button"
+                              className="text-slate-400 hover:text-brand-600"
+                              onClick={() => {
+                                const t = teams.find((x) => x.id === r.teamId)
+                                if (t) setEditTeam({ id: t.id, name: t.name, department_id: t.department_id })
+                              }}
+                            >
+                              <Pencil className="size-4" />
+                            </button>
+                            <button
+                              aria-label={`Delete team ${r.teamName}`}
+                              title={`Delete team ${r.teamName}`}
+                              className="text-slate-400 hover:text-red-600"
+                              onClick={() =>
+                                setPendingDelete({ kind: 'team', id: r.teamId!, name: r.teamName ?? '' })
+                              }
+                            >
+                              <Trash2 className="size-4" />
+                            </button>
+                          </>
                         )}
                         {canManage && firstOfDept && (
-                          <button
-                            aria-label={`Delete department ${r.deptName}`}
-                            title={`Delete department ${r.deptName}`}
-                            className="text-slate-300 hover:text-red-600"
-                            onClick={() =>
-                              delDept.mutate(r.deptId, {
-                                onError: (e) =>
-                                  toast.error('Delete failed', (e as Error).message),
-                              })
-                            }
-                          >
-                            <Trash2 className="size-4" />
-                          </button>
+                          <>
+                            <button
+                              aria-label={`Edit department ${r.deptName}`}
+                              title={`Edit department ${r.deptName}`}
+                              data-testid="edit-department-button"
+                              className="text-slate-300 hover:text-brand-600"
+                              onClick={() => {
+                                const d = departments.find((x) => x.id === r.deptId)
+                                if (d) setEditDept({ id: d.id, name: d.name, company_id: d.company_id })
+                              }}
+                            >
+                              <Pencil className="size-4" />
+                            </button>
+                            <button
+                              aria-label={`Delete department ${r.deptName}`}
+                              title={`Delete department ${r.deptName}`}
+                              className="text-slate-300 hover:text-red-600"
+                              onClick={() =>
+                                setPendingDelete({ kind: 'department', id: r.deptId, name: r.deptName })
+                              }
+                            >
+                              <Trash2 className="size-4" />
+                            </button>
+                          </>
                         )}
                       </div>
                     </Td>
@@ -521,43 +553,87 @@ export function HierarchyPage() {
       )}
       </div>
 
-      <DepartmentModal open={deptModal} onClose={() => setDeptModal(false)} companies={companies} />
-      <TeamModal open={teamModal} onClose={() => setTeamModal(false)} departments={departments} />
+      {(deptModal || editDept) && (
+        <DepartmentModal
+          key={editDept?.id ?? 'new'}
+          editing={editDept}
+          onClose={() => {
+            setDeptModal(false)
+            setEditDept(null)
+          }}
+          companies={companies}
+        />
+      )}
+      {(teamModal || editTeam) && (
+        <TeamModal
+          key={editTeam?.id ?? 'new'}
+          editing={editTeam}
+          onClose={() => {
+            setTeamModal(false)
+            setEditTeam(null)
+          }}
+          departments={departments}
+        />
+      )}
+      {pendingDelete && (
+        <ConfirmDialog
+          title={`Delete ${pendingDelete.kind}?`}
+          message={
+            pendingDelete.kind === 'department'
+              ? `Delete the department “${pendingDelete.name}”? Its teams and designations are deleted too. Employees in it keep their records but lose this department, team and designation.`
+              : `Delete the team “${pendingDelete.name}”? Employees in it keep their records but lose this team.`
+          }
+          confirmLabel="Delete"
+          loading={delDept.isPending || delTeam.isPending}
+          onClose={() => setPendingDelete(null)}
+          onConfirm={() => {
+            const del = pendingDelete.kind === 'department' ? delDept : delTeam
+            del.mutate(pendingDelete.id, {
+              onSuccess: () => {
+                toast.success(pendingDelete.kind === 'department' ? 'Department deleted' : 'Team deleted')
+                setPendingDelete(null)
+              },
+              onError: (e) => toast.error('Delete failed', (e as Error).message),
+            })
+          }}
+        />
+      )}
     </div>
   )
 }
 
 function DepartmentModal({
-  open,
+  editing,
   onClose,
   companies,
 }: {
-  open: boolean
+  editing: DeptEdit | null
   onClose: () => void
   companies: { id: string; name: string }[]
 }) {
   const create = useCreateDepartment()
+  const update = useUpdateDepartment()
   const toast = useToast()
-  const [name, setName] = useState('')
-  const [companyId, setCompanyId] = useState('')
+  const [name, setName] = useState(editing?.name ?? '')
+  const [companyId, setCompanyId] = useState(editing?.company_id ?? '')
 
   return (
-    <Modal open={open} onClose={onClose} title="New department" testid="department-modal">
+    <Modal open onClose={onClose} title={editing ? 'Edit department' : 'New department'} testid="department-modal">
       <form
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault()
-          create.mutate(
-            { name: name.trim(), company_id: companyId || companies[0]?.id },
-            {
-              onSuccess: () => {
-                toast.success('Department created')
-                setName('')
-                onClose()
-              },
-              onError: (err) => toast.error('Could not create', (err as Error).message),
+          const input = { name: name.trim(), company_id: companyId || companies[0]?.id }
+          const done = {
+            onSuccess: () => {
+              toast.success(editing ? 'Department saved' : 'Department created')
+              onClose()
             },
-          )
+            onError: (err: unknown) =>
+              toast.error(editing ? 'Could not save' : 'Could not create', (err as Error).message),
+          }
+          if (editing) update.mutate({ id: editing.id, ...input }, done)
+          else create.mutate(input, done)
         }}
       >
         <div>
@@ -589,8 +665,12 @@ function DepartmentModal({
           <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" data-testid="create-department-submit" loading={create.isPending}>
-            Create
+          <Button
+            type="submit"
+            data-testid="create-department-submit"
+            loading={create.isPending || update.isPending}
+          >
+            {editing ? 'Save' : 'Create'}
           </Button>
         </div>
       </form>
@@ -599,36 +679,37 @@ function DepartmentModal({
 }
 
 function TeamModal({
-  open,
+  editing,
   onClose,
   departments,
 }: {
-  open: boolean
+  editing: TeamEdit | null
   onClose: () => void
   departments: { id: string; name: string }[]
 }) {
   const create = useCreateTeam()
+  const update = useUpdateTeam()
   const toast = useToast()
-  const [name, setName] = useState('')
-  const [deptId, setDeptId] = useState('')
+  const [name, setName] = useState(editing?.name ?? '')
+  const [deptId, setDeptId] = useState(editing?.department_id ?? '')
 
   return (
-    <Modal open={open} onClose={onClose} title="New team" testid="team-modal">
+    <Modal open onClose={onClose} title={editing ? 'Edit team' : 'New team'} testid="team-modal">
       <form
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault()
-          create.mutate(
-            { name: name.trim(), department_id: deptId || departments[0]?.id },
-            {
-              onSuccess: () => {
-                toast.success('Team created')
-                setName('')
-                onClose()
-              },
-              onError: (err) => toast.error('Could not create', (err as Error).message),
+          const input = { name: name.trim(), department_id: deptId || departments[0]?.id }
+          const done = {
+            onSuccess: () => {
+              toast.success(editing ? 'Team saved' : 'Team created')
+              onClose()
             },
-          )
+            onError: (err: unknown) =>
+              toast.error(editing ? 'Could not save' : 'Could not create', (err as Error).message),
+          }
+          if (editing) update.mutate({ id: editing.id, ...input }, done)
+          else create.mutate(input, done)
         }}
       >
         <div>
@@ -660,8 +741,12 @@ function TeamModal({
           <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" data-testid="create-team-submit" loading={create.isPending}>
-            Create
+          <Button
+            type="submit"
+            data-testid="create-team-submit"
+            loading={create.isPending || update.isPending}
+          >
+            {editing ? 'Save' : 'Create'}
           </Button>
         </div>
       </form>

@@ -9,6 +9,7 @@ import {
   useCreateStatus,
   useCreateTask,
   useDeleteStatus,
+  useRenameStatus,
   useDeleteTask,
   useTaskHistory,
   useTaskPlanning,
@@ -1629,8 +1630,27 @@ function StatusMasterModal({ onClose }: { onClose: () => void }) {
   const { data: statuses = [] } = useTaskStatuses()
   const create = useCreateStatus()
   const del = useDeleteStatus()
+  const rename = useRenameStatus()
   const toast = useToast()
   const [name, setName] = useState('')
+  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null)
+  const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null)
+
+  function saveRename() {
+    if (!editing) return
+    const next = editing.name.trim()
+    if (!next) return
+    rename.mutate(
+      { id: editing.id, name: next },
+      {
+        onSuccess: () => {
+          toast.success('Status renamed')
+          setEditing(null)
+        },
+        onError: (e) => toast.error('Rename failed', (e as Error).message),
+      },
+    )
+  }
 
   return (
     <Modal open onClose={onClose} title="Task statuses" testid="status-master-modal">
@@ -1639,27 +1659,88 @@ function StatusMasterModal({ onClose }: { onClose: () => void }) {
           {statuses.map((s) => (
             <li
               key={s.id}
-              className="flex items-center justify-between rounded-lg border border-slate-100 px-3 py-2 text-sm"
+              data-testid="status-master-row"
+              className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 px-3 py-2 text-sm"
             >
-              <span>{s.name}</span>
-              {s.is_system ? (
-                <Badge tone="slate">system</Badge>
-              ) : (
-                <button
-                  aria-label={`Delete ${s.name}`}
-                  className="text-slate-400 hover:text-red-600"
-                  onClick={() =>
-                    del.mutate(s.id, {
-                      onError: (e) => toast.error('Delete failed', (e as Error).message),
-                    })
-                  }
+              {editing?.id === s.id ? (
+                <form
+                  className="flex flex-1 items-center gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    saveRename()
+                  }}
                 >
-                  <Trash2 className="size-4" />
-                </button>
+                  <Input
+                    autoFocus
+                    aria-label={`New name for ${s.name}`}
+                    value={editing.name}
+                    onChange={(e) => setEditing({ id: s.id, name: e.target.value })}
+                    className="h-8"
+                  />
+                  <Button size="sm" type="submit" loading={rename.isPending}>
+                    Save
+                  </Button>
+                  <Button size="sm" variant="outline" type="button" onClick={() => setEditing(null)}>
+                    Cancel
+                  </Button>
+                </form>
+              ) : (
+                <>
+                  <span className="flex items-center gap-2">
+                    {s.name}
+                    {s.is_system && <Badge tone="slate">system</Badge>}
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <button
+                      aria-label={`Rename ${s.name}`}
+                      title="Rename"
+                      className="text-slate-400 hover:text-brand-600"
+                      onClick={() => setEditing({ id: s.id, name: s.name })}
+                    >
+                      <Pencil className="size-4" />
+                    </button>
+                    {!s.is_system && (
+                      <button
+                        aria-label={`Delete ${s.name}`}
+                        title="Delete"
+                        className="text-slate-400 hover:text-red-600"
+                        onClick={() => setDeleting({ id: s.id, name: s.name })}
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    )}
+                  </span>
+                </>
               )}
             </li>
           ))}
         </ul>
+        {deleting && (
+          <ConfirmDialog
+            title="Delete status?"
+            message={`Delete the status “${deleting.name}”? A status that tasks have used cannot be deleted; rename it instead.`}
+            confirmLabel="Delete"
+            loading={del.isPending}
+            onClose={() => setDeleting(null)}
+            onConfirm={() =>
+              del.mutate(deleting.id, {
+                onSuccess: () => {
+                  toast.success('Status deleted')
+                  setDeleting(null)
+                },
+                onError: (e) => {
+                  const err = e as { code?: string; message: string }
+                  toast.error(
+                    'Delete failed',
+                    err.code === '23503'
+                      ? 'Tasks have used this status, so it cannot be deleted. Rename it instead.'
+                      : err.message,
+                  )
+                },
+              })
+            }
+          />
+        )}
         <form
           className="flex gap-2"
           onSubmit={(e) => {

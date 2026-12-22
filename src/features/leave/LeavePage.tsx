@@ -229,7 +229,10 @@ function ApplyModal({ onClose }: { onClose: () => void }) {
   const { data: holidays = [], isLoading: holidaysLoading } = useHolidays()
   const [split, setSplit] = useState(false)
   const [paidDays, setPaidDays] = useState('1')
-  const type = types.find((t) => t.id === (leaveTypeId || types[0]?.id))
+  // Paid leave is offered first; the list order must not decide it.
+  const defaultTypeId =
+    (types.find((t) => /^paid\b/i.test(t.name.trim())) ?? types.find((t) => t.is_paid) ?? types[0])?.id
+  const type = types.find((t) => t.id === (leaveTypeId || defaultTypeId))
   const unpaidType = types.find(
     (t) => !t.is_paid && (t as { is_active?: boolean }).is_active !== false,
   )
@@ -281,7 +284,7 @@ function ApplyModal({ onClose }: { onClose: () => void }) {
             return
           }
           apply.mutate(
-            { leaveTypeId: leaveTypeId || types[0]?.id, startDate, endDate, duration, reason },
+            { leaveTypeId: leaveTypeId || defaultTypeId, startDate, endDate, duration, reason },
             {
               onSuccess: () => {
                 toast.success('Leave applied')
@@ -295,7 +298,7 @@ function ApplyModal({ onClose }: { onClose: () => void }) {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label htmlFor="leave-type">Type</Label>
-            <Select id="leave-type" data-testid="leave-type-select" value={leaveTypeId || types[0]?.id || ''} onChange={(e) => setLeaveTypeId(e.target.value)}>
+            <Select id="leave-type" data-testid="leave-type-select" value={leaveTypeId || defaultTypeId || ''} onChange={(e) => setLeaveTypeId(e.target.value)}>
               {types.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}

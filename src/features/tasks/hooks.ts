@@ -370,6 +370,26 @@ export function useCreateStatus() {
   })
 }
 
+/** Rename a status. Only the display name changes; the app keys on the slug. */
+export function useRenameStatus() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { id: string; name: string }) => {
+      const { data, error } = await supabase
+        .from('task_statuses')
+        .update({ name: input.name })
+        .eq('id', input.id)
+        .select('id')
+      if (error) throw error
+      if (!data?.length) throw new Error('Not allowed to edit task statuses')
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['task-statuses'] })
+      qc.invalidateQueries({ queryKey: ['tasks'] })
+    },
+  })
+}
+
 export function useDeleteStatus() {
   const qc = useQueryClient()
   return useMutation({

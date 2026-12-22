@@ -70,6 +70,25 @@ export function useCreateDepartment() {
   })
 }
 
+export function useUpdateDepartment() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { id: string; name: string; company_id: string }) => {
+      const { data, error } = await supabase
+        .from('departments')
+        .update({ name: input.name, company_id: input.company_id })
+        .eq('id', input.id)
+        .select('id')
+      if (error) throw error
+      if (!data?.length) throw new Error('Not allowed to edit departments')
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['departments'] })
+      qc.invalidateQueries({ queryKey: ['users'] })
+    },
+  })
+}
+
 export function useDeleteDepartment() {
   const qc = useQueryClient()
   return useMutation({
@@ -92,6 +111,25 @@ export function useCreateTeam() {
       if (error) throw error
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['teams'] }),
+  })
+}
+
+export function useUpdateTeam() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { id: string; name: string; department_id: string }) => {
+      const { data, error } = await supabase
+        .from('teams')
+        .update({ name: input.name, department_id: input.department_id })
+        .eq('id', input.id)
+        .select('id')
+      if (error) throw error
+      if (!data?.length) throw new Error('Not allowed to edit teams')
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['teams'] })
+      qc.invalidateQueries({ queryKey: ['users'] })
+    },
   })
 }
 
