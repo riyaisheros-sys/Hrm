@@ -217,12 +217,13 @@ function MyAppraisalModal({ appraisal, onClose }: { appraisal: MyAppraisal; onCl
 
         <dl className="space-y-3 text-sm">
           {[
-            { label: 'KRA — Key Result Areas', value: appraisal.kra, testid: 'my-appraisal-kra' },
-            {
-              label: 'KPI — Key Performance Indicators',
-              value: appraisal.kpi,
-              testid: 'my-appraisal-kpi',
-            },
+            // Old free-text KRA / KPI notes, only where some were written.
+            ...(appraisal.kra
+              ? [{ label: 'KRA notes', value: appraisal.kra, testid: 'my-appraisal-kra' }]
+              : []),
+            ...(appraisal.kpi
+              ? [{ label: 'KPI notes', value: appraisal.kpi, testid: 'my-appraisal-kpi' }]
+              : []),
             {
               label: 'Manager feedback',
               value: appraisal.manager_feedback,

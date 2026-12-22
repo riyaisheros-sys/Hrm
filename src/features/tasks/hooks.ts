@@ -81,9 +81,7 @@ export function useTasks() {
  * names from the colleague directory (only when something is missing).
  */
 async function fillPeople(rows: TaskRow[]): Promise<TaskRow[]> {
-  const missing = rows.some(
-    (t) => (!t.creator && t.created_by) || (!t.assignee && t.assignee_id),
-  )
+  const missing = rows.some((t) => (!t.creator && t.created_by) || (!t.assignee && t.assignee_id))
   if (!missing) return rows
   const { data, error } = await supabase.rpc('people_directory' as never)
   if (error || !data) return rows
@@ -315,7 +313,9 @@ export function useTaskPlanning(taskId: string | null) {
         : ((links.data ?? []) as unknown as { slot_id: string }[]).map((l) => l.slot_id)
       const { data, error } = await supabase
         .from('planning_slots')
-        .select('id,plan_date,start_time,end_time,progress,remarks,challenges,task_name,user:profiles!planning_slots_user_id_fkey(full_name,email)')
+        .select(
+          'id,plan_date,start_time,end_time,progress,remarks,challenges,task_name,user:profiles!planning_slots_user_id_fkey(full_name,email)',
+        )
         .or(
           linkedIds.length
             ? `task_id.eq.${taskId},id.in.(${linkedIds.join(',')})`
@@ -503,7 +503,13 @@ export function useSetUserCapacity() {
 async function callLifecycle(name: string, body: Record<string, unknown>) {
   const { data, error } = await supabase.rpc(name as 'accept_task', body as never)
   if (error) throw error
-  return data as { ok?: boolean; warning?: string | null; status?: string; open_count?: number; capacity?: number }
+  return data as {
+    ok?: boolean
+    warning?: string | null
+    status?: string
+    open_count?: number
+    capacity?: number
+  }
 }
 
 /** Assignee: accept an assigned task. Returns a warning if over capacity. */

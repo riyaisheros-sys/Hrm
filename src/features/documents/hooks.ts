@@ -33,12 +33,25 @@ export function useSaveDocumentType() {
           .replace(/^_|_$/g, ''),
         is_active: input.isActive,
       }
-      const { error } = input.id
-        ? await supabase.from('document_types').update(values).eq('id', input.id)
-        : await supabase.from('document_types').insert(values)
-      if (error) throw error
+      // The code is what documents and templates store, so it is fixed once
+      // created: renaming a type keeps every existing record linked to it.
+      const { data, error } = input.id
+        ? await supabase
+            .from('document_types')
+            .update({ name: values.name, is_active: values.is_active })
+            .eq('id', input.id)
+            .select('id')
+        : await supabase.from('document_types').insert(values).select('id')
+      if (error) {
+        if (error.code === '23505') throw new Error('A document type with this code already exists')
+        throw error
+      }
+      if (!data?.length) throw new Error('Not allowed to change document types')
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['document-types'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['document-types'] })
+      qc.invalidateQueries({ queryKey: ['central-master', 'document_types'] })
+    },
   })
 }
 
@@ -46,10 +59,18 @@ export function useDeleteDocumentType() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from('document_types').delete().eq('id', id)
+      const { data, error } = await supabase
+        .from('document_types')
+        .delete()
+        .eq('id', id)
+        .select('id')
       if (error) throw error
+      if (!data?.length) throw new Error('Not allowed to delete document types')
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['document-types'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['document-types'] })
+      qc.invalidateQueries({ queryKey: ['central-master', 'document_types'] })
+    },
   })
 }
 
@@ -169,8 +190,12 @@ export async function downloadDocument(doc: { id: string; storage_path: string; 
   if (!url) return false
   const blob = await fetch(url).then((r) => (r.ok ? r.blob() : null))
   if (!blob) return false
-  const ext = doc.storage_path.includes('.') ? doc.storage_path.slice(doc.storage_path.lastIndexOf('.')) : ''
-  const name = doc.title.toLowerCase().endsWith(ext.toLowerCase()) ? doc.title : `${doc.title}${ext}`
+  const ext = doc.storage_path.includes('.')
+    ? doc.storage_path.slice(doc.storage_path.lastIndexOf('.'))
+    : ''
+  const name = doc.title.toLowerCase().endsWith(ext.toLowerCase())
+    ? doc.title
+    : `${doc.title}${ext}`
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
   a.download = name

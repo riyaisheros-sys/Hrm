@@ -95,12 +95,30 @@ export function useCreatePolicy() {
   })
 }
 
+export function useUpdatePolicy() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { id: string; category: string; title: string }) => {
+      const { data, error } = await supabase
+        .from('policies')
+        .update({ category: input.category, title: input.title })
+        .eq('id', input.id)
+        .select('id')
+      if (error) throw error
+      if (!data?.length) throw new Error('Not allowed to edit policies')
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['policies'] }),
+  })
+}
+
 export function useAddPolicyAttachment() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (input: { policyId: string; file: File }) => {
       const path = `policies/${input.policyId}/${crypto.randomUUID()}-${safeFileName(input.file.name)}`
-      const up = await supabase.storage.from('documents').upload(path, input.file, { upsert: false })
+      const up = await supabase.storage
+        .from('documents')
+        .upload(path, input.file, { upsert: false })
       if (up.error) throw up.error
       // Read-modify-write the attachments array.
       const { data: current, error: readErr } = await supabase

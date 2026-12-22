@@ -62,14 +62,8 @@ export function HierarchyPage() {
   const [managerFilter, setManagerFilter] = useState('')
   const [search, setSearch] = useState('')
 
-  const nameById = useMemo(
-    () => new Map(users.map((u) => [u.id, u.full_name || u.email])),
-    [users],
-  )
-  const emailById = useMemo(
-    () => new Map(users.map((u) => [u.id, u.email])),
-    [users],
-  )
+  const nameById = useMemo(() => new Map(users.map((u) => [u.id, u.full_name || u.email])), [users])
+  const emailById = useMemo(() => new Map(users.map((u) => [u.id, u.email])), [users])
   const membersByTeam = useMemo(() => {
     const map = new Map<string, typeof users>()
     for (const u of users) {
@@ -246,311 +240,330 @@ export function HierarchyPage() {
       {/* Only the table toolbar stays pinned — the companies card scrolls away
           so the table keeps most of the screen. */}
       <StickyHeader testid="hierarchy-sticky-header" className="pt-3">
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-sm font-semibold tracking-wide text-slate-500 uppercase">
-          Departments &amp; Teams
-        </h2>
-        {canManage && (
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              data-testid="new-department-button"
-              onClick={() => setDeptModal(true)}
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="text-sm font-semibold tracking-wide text-slate-500 uppercase">
+            Departments &amp; Teams
+          </h2>
+          {canManage && (
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                data-testid="new-department-button"
+                onClick={() => setDeptModal(true)}
+              >
+                <Plus className="size-4" /> Department
+              </Button>
+              <Button size="sm" data-testid="new-team-button" onClick={() => setTeamModal(true)}>
+                <Plus className="size-4" /> Team
+              </Button>
+            </div>
+          )}
+        </div>
+
+        <ColumnChips
+          config={colConfig}
+          title="Display headings"
+          testid="hierarchy-chips"
+          className="mb-3"
+        />
+
+        <div className="mb-3 flex flex-wrap items-end gap-3" data-testid="hierarchy-filters">
+          <div>
+            <Label htmlFor="hier-dept-filter" className="text-xs text-slate-500">
+              Department
+            </Label>
+            <Select
+              id="hier-dept-filter"
+              value={deptFilter}
+              onChange={(e) => setDeptFilter(e.target.value)}
+              className="w-48"
             >
-              <Plus className="size-4" /> Department
-            </Button>
-            <Button size="sm" data-testid="new-team-button" onClick={() => setTeamModal(true)}>
-              <Plus className="size-4" /> Team
-            </Button>
+              <option value="">All departments</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </Select>
           </div>
-        )}
-      </div>
-
-      <ColumnChips
-        config={colConfig}
-        title="Display headings"
-        testid="hierarchy-chips"
-        className="mb-3"
-      />
-
-      <div className="mb-3 flex flex-wrap items-end gap-3" data-testid="hierarchy-filters">
-        <div>
-          <Label htmlFor="hier-dept-filter" className="text-xs text-slate-500">
-            Department
-          </Label>
-          <Select
-            id="hier-dept-filter"
-            value={deptFilter}
-            onChange={(e) => setDeptFilter(e.target.value)}
-            className="w-48"
-          >
-            <option value="">All departments</option>
-            {departments.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
-          </Select>
+          <div>
+            <Label htmlFor="hier-mgr-filter" className="text-xs text-slate-500">
+              Manager
+            </Label>
+            <Select
+              id="hier-mgr-filter"
+              value={managerFilter}
+              onChange={(e) => setManagerFilter(e.target.value)}
+              className="w-48"
+            >
+              <option value="">All managers</option>
+              {users.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.full_name || u.email}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <Label htmlFor="hier-search" className="text-xs text-slate-500">
+              Search
+            </Label>
+            <Input
+              id="hier-search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Name, member, email…"
+              className="w-56"
+            />
+          </div>
+          {hasFilters && (
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="clear-hierarchy-filters"
+              onClick={() => {
+                setDeptFilter('')
+                setManagerFilter('')
+                setSearch('')
+              }}
+            >
+              <X className="size-4" /> Clear
+            </Button>
+          )}
         </div>
-        <div>
-          <Label htmlFor="hier-mgr-filter" className="text-xs text-slate-500">
-            Manager
-          </Label>
-          <Select
-            id="hier-mgr-filter"
-            value={managerFilter}
-            onChange={(e) => setManagerFilter(e.target.value)}
-            className="w-48"
-          >
-            <option value="">All managers</option>
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.full_name || u.email}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div>
-          <Label htmlFor="hier-search" className="text-xs text-slate-500">
-            Search
-          </Label>
-          <Input
-            id="hier-search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Name, member, email…"
-            className="w-56"
-          />
-        </div>
-        {hasFilters && (
-          <Button
-            variant="outline"
-            size="sm"
-            data-testid="clear-hierarchy-filters"
-            onClick={() => {
-              setDeptFilter('')
-              setManagerFilter('')
-              setSearch('')
-            }}
-          >
-            <X className="size-4" /> Clear
-          </Button>
-        )}
-      </div>
       </StickyHeader>
 
       <div className="pt-4">
-      {filteredRows.length === 0 ? (
-        <EmptyState
-          title={hasFilters ? 'No matches' : 'No departments or teams yet'}
-          testid="hierarchy-empty"
-        />
-      ) : (
-        <Table data-testid="hierarchy-table">
-          <Thead>
-            <tr>
-              {colConfig.visible.map((c) => {
-                const color = colConfig.colorOf(c.id)
-                return c.id === 'sno' || c.id === 'actions' ? (
-                  <Th
-                    key={c.id}
-                    className={cn(
-                      c.id === 'sno' && 'w-10',
-                      c.id === 'actions' && 'w-20 text-right',
+        {filteredRows.length === 0 ? (
+          <EmptyState
+            title={hasFilters ? 'No matches' : 'No departments or teams yet'}
+            testid="hierarchy-empty"
+          />
+        ) : (
+          <Table data-testid="hierarchy-table">
+            <Thead>
+              <tr>
+                {colConfig.visible.map((c) => {
+                  const color = colConfig.colorOf(c.id)
+                  return c.id === 'sno' || c.id === 'actions' ? (
+                    <Th
+                      key={c.id}
+                      className={cn(
+                        c.id === 'sno' && 'w-10',
+                        c.id === 'actions' && 'w-20 text-right',
+                      )}
+                      style={color ? { color } : undefined}
+                    >
+                      {c.label}
+                    </Th>
+                  ) : (
+                    <SortFilterTh
+                      key={c.id}
+                      controls={controls}
+                      k={c.id}
+                      style={color ? { color } : undefined}
+                    >
+                      {c.label}
+                    </SortFilterTh>
+                  )
+                })}
+              </tr>
+            </Thead>
+            <Tbody>
+              {tableRows.map((r, i) => {
+                const firstOfDept = i === 0 || tableRows[i - 1].deptId !== r.deptId
+                const managerName = r.managerId ? (nameById.get(r.managerId) ?? '—') : '—'
+                const managerEmail = r.managerId ? (emailById.get(r.managerId) ?? '') : ''
+                return (
+                  <tr
+                    key={`${r.deptId}-${r.teamId ?? 'none'}`}
+                    data-testid="hierarchy-row"
+                    data-dept={r.deptName}
+                    data-team={r.teamName ?? ''}
+                  >
+                    {visibleIds.has('sno') && (
+                      <Td className="text-xs text-slate-400 tabular-nums">{i + 1}</Td>
                     )}
-                    style={color ? { color } : undefined}
-                  >
-                    {c.label}
-                  </Th>
-                ) : (
-                  <SortFilterTh
-                    key={c.id}
-                    controls={controls}
-                    k={c.id}
-                    style={color ? { color } : undefined}
-                  >
-                    {c.label}
-                  </SortFilterTh>
-                )
-              })}
-            </tr>
-          </Thead>
-          <Tbody>
-            {tableRows.map((r, i) => {
-              const firstOfDept = i === 0 || tableRows[i - 1].deptId !== r.deptId
-              const managerName = r.managerId ? (nameById.get(r.managerId) ?? '—') : '—'
-              const managerEmail = r.managerId ? (emailById.get(r.managerId) ?? '') : ''
-              return (
-                <tr
-                  key={`${r.deptId}-${r.teamId ?? 'none'}`}
-                  data-testid="hierarchy-row"
-                  data-dept={r.deptName}
-                  data-team={r.teamName ?? ''}
-                >
-                  {visibleIds.has('sno') && (
-                    <Td className="text-xs text-slate-400 tabular-nums">{i + 1}</Td>
-                  )}
-                  {visibleIds.has('department') && (
-                    <Td className={firstOfDept ? 'font-medium text-slate-900' : 'text-slate-300'}>
-                      {firstOfDept ? (
-                        <>
-                          {r.deptName}
-                          <div className="text-xs font-normal text-slate-400">
-                            {r.deptMembers.length} {r.deptMembers.length === 1 ? 'person' : 'people'} in dept
-                          </div>
-                        </>
-                      ) : (
-                        '↳'
-                      )}
-                    </Td>
-                  )}
-                  {visibleIds.has('team') && (
-                    <Td className="font-medium text-slate-800">
-                      {r.teamName ?? (
-                        <span className="text-xs italic text-slate-400">No teams</span>
-                      )}
-                    </Td>
-                  )}
-                  {visibleIds.has('members') && (
-                    <Td>
-                      {r.members.length === 0 ? (
-                        <span className="text-xs text-slate-400">—</span>
-                      ) : (
-                        <div className="flex max-w-56 flex-wrap gap-1">
-                          {r.members.slice(0, 3).map((m) => (
-                            <span
-                              key={m.id}
-                              title={m.email}
-                              className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700"
-                            >
-                              {m.full_name || m.email}
-                            </span>
-                          ))}
-                          {r.members.length > 3 && (
-                            <span
-                              className="text-[11px] text-slate-500"
-                              title={r.members
-                                .slice(3)
-                                .map((m) => m.full_name || m.email)
-                                .join(', ')}
-                            >
-                              +{r.members.length - 3} more
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </Td>
-                  )}
-                  {visibleIds.has('manager') && (
-                    <Td>
-                      {r.teamId ? (
-                        canManage ? (
+                    {visibleIds.has('department') && (
+                      <Td className={firstOfDept ? 'font-medium text-slate-900' : 'text-slate-300'}>
+                        {firstOfDept ? (
                           <>
-                            <Select
-                              aria-label={`Manager for ${r.teamName}`}
-                              value={r.managerId ?? ''}
-                              onChange={(e) =>
-                                updateManager.mutate({
-                                  teamId: r.teamId!,
-                                  managerId: e.target.value || null,
-                                })
-                              }
-                              className="h-8 text-xs"
-                            >
-                              <option value="">— None —</option>
-                              {users.map((u) => (
-                                <option key={u.id} value={u.id}>
-                                  {u.full_name || u.email}
-                                </option>
-                              ))}
-                            </Select>
-                            {r.managerId && (
-                              <div className="mt-0.5 text-[11px] text-slate-400">
-                                {managerEmail}
-                              </div>
-                            )}
+                            {r.deptName}
+                            <div className="text-xs font-normal text-slate-400">
+                              {r.deptMembers.length}{' '}
+                              {r.deptMembers.length === 1 ? 'person' : 'people'} in dept
+                            </div>
                           </>
                         ) : (
-                          <>
-                            <div>{managerName}</div>
-                            {managerEmail && (
-                              <div className="text-[11px] text-slate-400">{managerEmail}</div>
+                          '↳'
+                        )}
+                      </Td>
+                    )}
+                    {visibleIds.has('team') && (
+                      <Td className="font-medium text-slate-800">
+                        {r.teamName ?? (
+                          <span className="text-xs text-slate-400 italic">No teams</span>
+                        )}
+                      </Td>
+                    )}
+                    {visibleIds.has('members') && (
+                      <Td>
+                        {r.members.length === 0 ? (
+                          <span className="text-xs text-slate-400">—</span>
+                        ) : (
+                          <div className="flex max-w-56 flex-wrap gap-1">
+                            {r.members.slice(0, 3).map((m) => (
+                              <span
+                                key={m.id}
+                                title={m.email}
+                                className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700"
+                              >
+                                {m.full_name || m.email}
+                              </span>
+                            ))}
+                            {r.members.length > 3 && (
+                              <span
+                                className="text-[11px] text-slate-500"
+                                title={r.members
+                                  .slice(3)
+                                  .map((m) => m.full_name || m.email)
+                                  .join(', ')}
+                              >
+                                +{r.members.length - 3} more
+                              </span>
                             )}
-                          </>
-                        )
-                      ) : (
-                        '—'
-                      )}
-                    </Td>
-                  )}
-                  {visibleIds.has('company') && (
-                    <Td className="text-slate-500">{firstOfDept ? r.company : ''}</Td>
-                  )}
-                  {visibleIds.has('actions') && (
-                    <Td>
-                      <div className="flex justify-end gap-1">
-                        {canManage && r.teamId && (
-                          <>
-                            <button
-                              aria-label={`Edit team ${r.teamName}`}
-                              title={`Edit team ${r.teamName}`}
-                              data-testid="edit-team-button"
-                              className="text-slate-400 hover:text-brand-600"
-                              onClick={() => {
-                                const t = teams.find((x) => x.id === r.teamId)
-                                if (t) setEditTeam({ id: t.id, name: t.name, department_id: t.department_id })
-                              }}
-                            >
-                              <Pencil className="size-4" />
-                            </button>
-                            <button
-                              aria-label={`Delete team ${r.teamName}`}
-                              title={`Delete team ${r.teamName}`}
-                              className="text-slate-400 hover:text-red-600"
-                              onClick={() =>
-                                setPendingDelete({ kind: 'team', id: r.teamId!, name: r.teamName ?? '' })
-                              }
-                            >
-                              <Trash2 className="size-4" />
-                            </button>
-                          </>
+                          </div>
                         )}
-                        {canManage && firstOfDept && (
-                          <>
-                            <button
-                              aria-label={`Edit department ${r.deptName}`}
-                              title={`Edit department ${r.deptName}`}
-                              data-testid="edit-department-button"
-                              className="text-slate-300 hover:text-brand-600"
-                              onClick={() => {
-                                const d = departments.find((x) => x.id === r.deptId)
-                                if (d) setEditDept({ id: d.id, name: d.name, company_id: d.company_id })
-                              }}
-                            >
-                              <Pencil className="size-4" />
-                            </button>
-                            <button
-                              aria-label={`Delete department ${r.deptName}`}
-                              title={`Delete department ${r.deptName}`}
-                              className="text-slate-300 hover:text-red-600"
-                              onClick={() =>
-                                setPendingDelete({ kind: 'department', id: r.deptId, name: r.deptName })
-                              }
-                            >
-                              <Trash2 className="size-4" />
-                            </button>
-                          </>
+                      </Td>
+                    )}
+                    {visibleIds.has('manager') && (
+                      <Td>
+                        {r.teamId ? (
+                          canManage ? (
+                            <>
+                              <Select
+                                aria-label={`Manager for ${r.teamName}`}
+                                value={r.managerId ?? ''}
+                                onChange={(e) =>
+                                  updateManager.mutate({
+                                    teamId: r.teamId!,
+                                    managerId: e.target.value || null,
+                                  })
+                                }
+                                className="h-8 text-xs"
+                              >
+                                <option value="">— None —</option>
+                                {users.map((u) => (
+                                  <option key={u.id} value={u.id}>
+                                    {u.full_name || u.email}
+                                  </option>
+                                ))}
+                              </Select>
+                              {r.managerId && (
+                                <div className="mt-0.5 text-[11px] text-slate-400">
+                                  {managerEmail}
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              <div>{managerName}</div>
+                              {managerEmail && (
+                                <div className="text-[11px] text-slate-400">{managerEmail}</div>
+                              )}
+                            </>
+                          )
+                        ) : (
+                          '—'
                         )}
-                      </div>
-                    </Td>
-                  )}
-                </tr>
-              )
-            })}
-          </Tbody>
-        </Table>
-      )}
+                      </Td>
+                    )}
+                    {visibleIds.has('company') && (
+                      <Td className="text-slate-500">{firstOfDept ? r.company : ''}</Td>
+                    )}
+                    {visibleIds.has('actions') && (
+                      <Td>
+                        <div className="flex justify-end gap-1">
+                          {canManage && r.teamId && (
+                            <>
+                              <button
+                                aria-label={`Edit team ${r.teamName}`}
+                                title={`Edit team ${r.teamName}`}
+                                data-testid="edit-team-button"
+                                className="hover:text-brand-600 text-slate-400"
+                                onClick={() => {
+                                  const t = teams.find((x) => x.id === r.teamId)
+                                  if (t)
+                                    setEditTeam({
+                                      id: t.id,
+                                      name: t.name,
+                                      department_id: t.department_id,
+                                    })
+                                }}
+                              >
+                                <Pencil className="size-4" />
+                              </button>
+                              <button
+                                aria-label={`Delete team ${r.teamName}`}
+                                title={`Delete team ${r.teamName}`}
+                                className="text-slate-400 hover:text-red-600"
+                                onClick={() =>
+                                  setPendingDelete({
+                                    kind: 'team',
+                                    id: r.teamId!,
+                                    name: r.teamName ?? '',
+                                  })
+                                }
+                              >
+                                <Trash2 className="size-4" />
+                              </button>
+                            </>
+                          )}
+                          {canManage && firstOfDept && (
+                            <>
+                              <button
+                                aria-label={`Edit department ${r.deptName}`}
+                                title={`Edit department ${r.deptName}`}
+                                data-testid="edit-department-button"
+                                className="hover:text-brand-600 text-slate-300"
+                                onClick={() => {
+                                  const d = departments.find((x) => x.id === r.deptId)
+                                  if (d)
+                                    setEditDept({
+                                      id: d.id,
+                                      name: d.name,
+                                      company_id: d.company_id,
+                                    })
+                                }}
+                              >
+                                <Pencil className="size-4" />
+                              </button>
+                              <button
+                                aria-label={`Delete department ${r.deptName}`}
+                                title={`Delete department ${r.deptName}`}
+                                className="text-slate-300 hover:text-red-600"
+                                onClick={() =>
+                                  setPendingDelete({
+                                    kind: 'department',
+                                    id: r.deptId,
+                                    name: r.deptName,
+                                  })
+                                }
+                              >
+                                <Trash2 className="size-4" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </Td>
+                    )}
+                  </tr>
+                )
+              })}
+            </Tbody>
+          </Table>
+        )}
       </div>
 
       {(deptModal || editDept) && (
@@ -590,7 +603,9 @@ export function HierarchyPage() {
             const del = pendingDelete.kind === 'department' ? delDept : delTeam
             del.mutate(pendingDelete.id, {
               onSuccess: () => {
-                toast.success(pendingDelete.kind === 'department' ? 'Department deleted' : 'Team deleted')
+                toast.success(
+                  pendingDelete.kind === 'department' ? 'Department deleted' : 'Team deleted',
+                )
                 setPendingDelete(null)
               },
               onError: (e) => toast.error('Delete failed', (e as Error).message),
@@ -618,7 +633,12 @@ function DepartmentModal({
   const [companyId, setCompanyId] = useState(editing?.company_id ?? '')
 
   return (
-    <Modal open onClose={onClose} title={editing ? 'Edit department' : 'New department'} testid="department-modal">
+    <Modal
+      open
+      onClose={onClose}
+      title={editing ? 'Edit department' : 'New department'}
+      testid="department-modal"
+    >
       <form
         className="space-y-4"
         onSubmit={(e) => {

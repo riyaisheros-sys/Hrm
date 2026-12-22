@@ -110,8 +110,6 @@ export function useCreateAppraisal() {
       performanceRating: number | null
       managerFeedback?: string
       hrFeedback?: string
-      kra?: string
-      kpi?: string
     }) => {
       const { error } = await supabase.from('appraisals').insert({
         cycle_id: input.cycleId,
@@ -119,8 +117,6 @@ export function useCreateAppraisal() {
         performance_rating: input.performanceRating,
         manager_feedback: input.managerFeedback || null,
         hr_feedback: input.hrFeedback || null,
-        kra: input.kra || null,
-        kpi: input.kpi || null,
       })
       if (error) throw error
     },
@@ -137,20 +133,20 @@ export function useUpdateAppraisal() {
       performanceRating: number | null
       managerFeedback: string
       hrFeedback: string
-      kra: string
-      kpi: string
     }) => {
-      const { error } = await supabase
+      // KRA / KPI are scored only in the scorecard; the old free-text KRA/KPI
+      // fields are left as they are.
+      const { data, error } = await supabase
         .from('appraisals')
         .update({
           performance_rating: input.performanceRating,
           manager_feedback: input.managerFeedback || null,
           hr_feedback: input.hrFeedback || null,
-          kra: input.kra || null,
-          kpi: input.kpi || null,
         })
         .eq('id', input.id)
+        .select('id')
       if (error) throw error
+      if (!data?.length) throw new Error('Not allowed to edit this appraisal')
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['appraisals'] })

@@ -1,5 +1,10 @@
 import { useState } from 'react'
-import { useCreateTemplate, useUpdateTemplate, type OnboardingTemplate } from './hooks'
+import {
+  useCreateTemplate,
+  useUpdateTemplate,
+  type LetterType,
+  type OnboardingTemplate,
+} from './hooks'
 import { useToast } from '@/components/ui/toast-context'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
@@ -15,7 +20,7 @@ export function TemplateModal({
   template,
   onClose,
 }: {
-  docTypes: readonly string[]
+  docTypes: readonly LetterType[]
   title?: string
   /** Edit this template instead of creating a new one. */
   template?: OnboardingTemplate | null
@@ -24,7 +29,8 @@ export function TemplateModal({
   const create = useCreateTemplate()
   const update = useUpdateTemplate()
   const toast = useToast()
-  const [docType, setDocType] = useState(template?.doc_type ?? docTypes[0])
+  const offered = docTypes.filter((d) => d.is_active || d.code === template?.doc_type)
+  const [docType, setDocType] = useState(template?.doc_type ?? offered[0]?.code ?? '')
   const [title, setTitle] = useState(template?.title ?? '')
   const [body, setBody] = useState(template?.body ?? '')
   const done = {
@@ -53,21 +59,55 @@ export function TemplateModal({
       >
         <div>
           <Label htmlFor="tpl-type">Document type</Label>
-          <Select id="tpl-type" data-testid="tpl-doctype" value={docType} onChange={(e) => setDocType(e.target.value)}>
-            {docTypes.map((d) => (<option key={d} value={d}>{d}</option>))}
+          <Select
+            id="tpl-type"
+            data-testid="tpl-doctype"
+            value={docType}
+            onChange={(e) => setDocType(e.target.value)}
+          >
+            {docType && !offered.some((d) => d.code === docType) && (
+              <option value={docType}>{docType}</option>
+            )}
+            {offered.map((d) => (
+              <option key={d.code} value={d.code}>
+                {d.name}
+              </option>
+            ))}
           </Select>
         </div>
         <div>
           <Label htmlFor="tpl-title">Title</Label>
-          <Input id="tpl-title" data-testid="tpl-title" value={title} onChange={(e) => setTitle(e.target.value)} required />
+          <Input
+            id="tpl-title"
+            data-testid="tpl-title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            required
+          />
         </div>
         <div>
-          <Label htmlFor="tpl-body">Body (use {'{{full_name}}'}, {'{{employee_code}}'}, {'{{date}}'}, {'{{last_working_date}}'})</Label>
-          <Textarea id="tpl-body" data-testid="tpl-body" rows={5} value={body} onChange={(e) => setBody(e.target.value)} required />
+          <Label htmlFor="tpl-body">
+            Body (use {'{{full_name}}'}, {'{{employee_code}}'}, {'{{date}}'},{' '}
+            {'{{last_working_date}}'})
+          </Label>
+          <Textarea
+            id="tpl-body"
+            data-testid="tpl-body"
+            rows={5}
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            required
+          />
         </div>
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-          <Button type="submit" data-testid="create-template" loading={create.isPending || update.isPending}>
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            data-testid="create-template"
+            loading={create.isPending || update.isPending}
+          >
             {template ? 'Save' : 'Create'}
           </Button>
         </div>

@@ -29,7 +29,8 @@ export function TaskCapacityModal({ tasks, onClose }: { tasks: TaskRow[]; onClos
   const openByUser = useMemo(() => {
     const m = new Map<string, number>()
     for (const t of tasks)
-      if (t.assignee_id && !t.status?.is_terminal) m.set(t.assignee_id, (m.get(t.assignee_id) ?? 0) + 1)
+      if (t.assignee_id && !t.status?.is_terminal)
+        m.set(t.assignee_id, (m.get(t.assignee_id) ?? 0) + 1)
     return m
   }, [tasks])
 
@@ -71,8 +72,8 @@ export function TaskCapacityModal({ tasks, onClose }: { tasks: TaskRow[]; onClos
     <Modal open onClose={onClose} title="Task capacity" testid="task-capacity-modal" size="wide">
       <div className="space-y-4">
         <p className="text-sm text-slate-600">
-          Capacity is the most open tasks a person can hold. Above it they cannot plan new work until
-          some tasks are completed or approved. Completed and rejected tasks do not count.
+          Capacity is the most open tasks a person can hold. Above it they cannot plan new work
+          until some tasks are completed or approved. Completed and rejected tasks do not count.
         </p>
 
         <div className="flex flex-wrap items-end gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
@@ -145,7 +146,7 @@ export function TaskCapacityModal({ tasks, onClose }: { tasks: TaskRow[]; onClos
                       <div className="font-medium text-slate-800">{u.full_name || u.email}</div>
                       <div className="text-xs text-slate-400">{u.employee_code || u.email}</div>
                     </td>
-                    <td className="whitespace-nowrap py-2 pr-3 font-semibold text-slate-900">
+                    <td className="py-2 pr-3 font-semibold whitespace-nowrap text-slate-900">
                       {open} <span className="font-normal text-slate-400">/ {cap}</span>
                     </td>
                     <td className="py-2 pr-3">

@@ -53,7 +53,7 @@ export function useUpdateEvent() {
       eventDate: string
       note?: string
     }) => {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('lifecycle_events')
         .update({
           event_type: input.eventType,
@@ -61,7 +61,9 @@ export function useUpdateEvent() {
           note: input.note?.trim() || null,
         })
         .eq('id', input.id)
+        .select('id')
       if (error) throw error
+      if (!data?.length) throw new Error('Not allowed to edit this event')
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['lifecycle'] }),
   })
@@ -201,8 +203,7 @@ export function useUndoClearance() {
         .eq('id', id)
         .select('id')
       if (error) throw error
-      if (!data?.length)
-        throw new Error('Undoing a clearance needs the pending database update.')
+      if (!data?.length) throw new Error('Undoing a clearance needs the pending database update.')
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['clearances'] }),
   })

@@ -144,8 +144,8 @@ test.describe('Phase 7 — appraisal management', () => {
     await page.getByTestId(`appraisal-details-${raj.email}`).click()
     await expect(page.getByTestId('appraisal-details-modal')).toBeVisible()
     await page.getByTestId('details-rating').selectOption('5')
-    await page.getByTestId('details-kra').fill('Ship the v2 modules')
-    await page.getByTestId('details-kpi').fill('On-time delivery rate')
+    // KRA / KPI marks live only in the scorecard.
+    await expect(page.getByTestId('details-kra-kpi')).toBeVisible()
     await page.getByTestId('details-manager-feedback').fill('Great quarter')
     await page.getByTestId('save-appraisal-details').click()
     await expect(page.getByTestId('appraisal-details-modal')).toBeHidden()
@@ -155,7 +155,6 @@ test.describe('Phase 7 — appraisal management', () => {
     const history = page.getByTestId('appraisal-history')
     await expect(history).toBeVisible()
     await expect(history).toContainText('Rating')
-    await expect(history).toContainText('KRA')
     await expect(history).toContainText('Great quarter')
 
     // Second edit: the old feedback survives in history, not overwritten.
@@ -187,12 +186,10 @@ test.describe('Phase 7 — appraisal management', () => {
     await expect(card).not.toContainText('Promotion recommended')
     await expect(card.getByTestId('appraisal-rating-stars')).toHaveAttribute('aria-label', '5 of 5')
 
-    // Full details modal: KRA/KPI, both feedbacks, and the change history.
+    // Full details modal: both feedbacks and the change history.
     await card.getByTestId('my-appraisal-details').click()
     const modal = page.getByTestId('my-appraisal-modal')
     await expect(modal).toBeVisible()
-    await expect(modal.getByTestId('my-appraisal-kra')).toContainText('Ship the v2 modules')
-    await expect(modal.getByTestId('my-appraisal-kpi')).toContainText('On-time delivery rate')
     await expect(modal.getByTestId('my-appraisal-manager-feedback')).toContainText(
       'recommend promotion',
     )

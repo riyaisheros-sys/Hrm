@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
-import { FileText, Plus } from 'lucide-react'
-import { useTemplates, type OnboardingTemplate } from './hooks'
+import { FileText, Plus, Tags } from 'lucide-react'
+import { useLetterTypes, useTemplates, type OnboardingTemplate } from './hooks'
+import { LetterTypesModal } from './LetterTypesModal'
 import { TemplateModal } from './TemplateModal'
 import { TemplateRowActions } from './TemplateRowActions'
 import { useUsers } from '@/features/admin/users/hooks'
@@ -15,16 +16,6 @@ import { Label } from '@/components/ui/Label'
 import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
 import { Modal } from '@/components/ui/Modal'
-
-const DOC_TYPES = [
-  'appointment',
-  'confidentiality',
-  'contract',
-  'joining',
-  'nda',
-  'offer',
-  'welcome',
-]
 
 /** All known template variables with a nice label and example. */
 const VARIABLE_LABELS: Record<string, string> = {
@@ -60,7 +51,11 @@ function extractVariables(body: string): string[] {
 
 export function OnboardingPage() {
   const { data: users = [] } = useUsers()
-  const { data: templates = [] } = useTemplates(DOC_TYPES)
+  const { data: letterTypes } = useLetterTypes('joining')
+  const docTypes = letterTypes?.types ?? []
+  const typeName = new Map(docTypes.map((d) => [d.code, d.name]))
+  const { data: templates = [] } = useTemplates(letterTypes ? docTypes.map((d) => d.code) : null)
+  const [typesOpen, setTypesOpen] = useState(false)
   const { data: departments = [] } = useDepartments()
   const { data: teams = [] } = useTeams()
   const [employeeId, setEmployeeId] = useState('')
@@ -70,10 +65,7 @@ export function OnboardingPage() {
   const [varsFor, setVarsFor] = useState<OnboardingTemplate | null>(null)
 
   const sortedUsers = useMemo(
-    () =>
-      [...users].sort((a, b) =>
-        (a.full_name || a.email).localeCompare(b.full_name || b.email),
-      ),
+    () => [...users].sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email)),
     [users],
   )
 
@@ -86,8 +78,7 @@ export function OnboardingPage() {
     if (!employee) return {}
     const dept = departments.find((d) => d.id === employee.department_id)?.name ?? ''
     const team = teams.find((t) => t.id === employee.team_id)?.name ?? ''
-    const manager =
-      users.find((u) => u.id === employee.reporting_manager_id)?.full_name ?? ''
+    const manager = users.find((u) => u.id === employee.reporting_manager_id)?.full_name ?? ''
     return {
       full_name: employee.full_name ?? '',
       employee_code: employee.employee_code ?? '',
@@ -111,9 +102,20 @@ export function OnboardingPage() {
         title="Communication Templates"
         description="Reusable document templates — generate personalised letters for any employee. Variables in the body are filled in from the employee record and from a quick prompt for the rest."
         actions={
-          <Button data-testid="new-template-button" onClick={() => setTplOpen(true)}>
-            <Plus className="size-4" /> New template
-          </Button>
+          <div className="flex gap-2">
+            {letterTypes?.managed && (
+              <Button
+                variant="outline"
+                data-testid="letter-types-button"
+                onClick={() => setTypesOpen(true)}
+              >
+                <Tags className="size-4" /> Document types
+              </Button>
+            )}
+            <Button data-testid="new-template-button" onClick={() => setTplOpen(true)}>
+              <Plus className="size-4" /> New template
+            </Button>
+          </div>
         }
       />
 
@@ -135,7 +137,7 @@ export function OnboardingPage() {
 
       <Card>
         <CardBody>
-          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
+          <h2 className="mb-3 text-sm font-semibold tracking-wide text-slate-500 uppercase">
             Document templates
           </h2>
           <ul className="space-y-2">
@@ -146,7 +148,7 @@ export function OnboardingPage() {
                 className="flex items-center justify-between rounded-lg border border-slate-100 p-2 text-sm"
               >
                 <span className="flex items-center gap-2">
-                  <Badge tone="slate">{t.doc_type}</Badge>
+                  <Badge tone="slate">{typeName.get(t.doc_type) ?? t.doc_type}</Badge>
                   {t.title}
                 </span>
                 <span className="flex items-center gap-1">
@@ -159,7 +161,7 @@ export function OnboardingPage() {
                   >
                     <FileText className="size-4" /> Generate
                   </Button>
-                  <TemplateRowActions template={t} docTypes={DOC_TYPES} />
+                  <TemplateRowActions template={t} docTypes={docTypes} />
                 </span>
               </li>
             ))}
@@ -167,7 +169,8 @@ export function OnboardingPage() {
         </CardBody>
       </Card>
 
-      {tplOpen && <TemplateModal docTypes={DOC_TYPES} onClose={() => setTplOpen(false)} />}
+      {tplOpen && <TemplateModal docTypes={docTypes} onClose={() => setTplOpen(false)} />}
+      {typesOpen && <LetterTypesModal stage="joining" onClose={() => setTypesOpen(false)} />}
 
       {varsFor && employee && (
         <VariablePromptModal
@@ -245,18 +248,15 @@ function VariablePromptModal({
           {variables.map((v) => (
             <div key={v}>
               <Label htmlFor={`tplvar-${v}`}>
-                {VARIABLE_LABELS[v] ?? v} <span className="text-xs text-slate-400">{`{{${v}}}`}</span>
+                {VARIABLE_LABELS[v] ?? v}{' '}
+                <span className="text-xs text-slate-400">{`{{${v}}}`}</span>
               </Label>
               <Input
                 id={`tplvar-${v}`}
                 data-testid={`tplvar-${v}`}
                 value={values[v] ?? ''}
-                onChange={(e) =>
-                  setValues((current) => ({ ...current, [v]: e.target.value }))
-                }
-                type={
-                  v.includes('date') ? 'date' : v === 'salary' ? 'number' : 'text'
-                }
+                onChange={(e) => setValues((current) => ({ ...current, [v]: e.target.value }))}
+                type={v.includes('date') ? 'date' : v === 'salary' ? 'number' : 'text'}
                 placeholder={VARIABLE_LABELS[v] ?? v}
               />
             </div>

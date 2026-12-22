@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CheckCircle2, FileText, Pencil, Plus, Trash2 } from 'lucide-react'
+import { CheckCircle2, FileText, Pencil, Plus, Tags, Trash2 } from 'lucide-react'
 import {
   useAddEvent,
   useClearItem,
@@ -15,7 +15,8 @@ import {
   useWithdrawExit,
   type LifecycleEvent,
 } from './hooks'
-import { useTemplates, type OnboardingTemplate } from '@/features/onboarding/hooks'
+import { useLetterTypes, useTemplates, type OnboardingTemplate } from '@/features/onboarding/hooks'
+import { LetterTypesModal } from '@/features/onboarding/LetterTypesModal'
 import { TemplateModal } from '@/features/onboarding/TemplateModal'
 import { TemplateRowActions } from '@/features/onboarding/TemplateRowActions'
 import { useUsers } from '@/features/admin/users/hooks'
@@ -41,7 +42,6 @@ const EVENT_TYPES = [
   'salary_revision',
   'exit',
 ]
-const EXIT_DOC_TYPES = ['experience', 'relieving', 'no_due', 'exit_other']
 
 export function LifecyclePage() {
   const { data: users = [] } = useUsers()
@@ -71,7 +71,13 @@ export function LifecyclePage() {
   const [editingEvent, setEditingEvent] = useState<LifecycleEvent | null>(null)
   const [confirmDeleteEvent, setConfirmDeleteEvent] = useState<LifecycleEvent | null>(null)
   const [confirmClearTimeline, setConfirmClearTimeline] = useState(false)
-  const { data: exitTemplates = [] } = useTemplates(EXIT_DOC_TYPES)
+  const { data: exitLetterTypes } = useLetterTypes('exit')
+  const exitDocTypes = exitLetterTypes?.types ?? []
+  const exitTypeName = new Map(exitDocTypes.map((d) => [d.code, d.name]))
+  const { data: exitTemplates = [] } = useTemplates(
+    exitLetterTypes ? exitDocTypes.map((d) => d.code) : null,
+  )
+  const [exitTypesOpen, setExitTypesOpen] = useState(false)
 
   function genFromTemplate(tpl: OnboardingTemplate) {
     const body = tpl.body
@@ -204,15 +210,17 @@ export function LifecyclePage() {
                       <button
                         data-testid="edit-event"
                         aria-label={`Edit ${ev.event_type} event`}
-                        className="hover:text-brand-600 rounded p-1 text-slate-300"
+                        title="Edit this event"
+                        className="hover:text-brand-700 hover:bg-brand-50 flex items-center gap-1 rounded px-1.5 py-1 text-xs font-normal text-slate-500"
                         onClick={() => setEditingEvent(ev)}
                       >
-                        <Pencil className="size-3.5" />
+                        <Pencil className="size-3.5" /> Edit
                       </button>
                       <button
                         data-testid="delete-event"
                         aria-label={`Delete ${ev.event_type} event`}
-                        className="rounded p-1 text-slate-300 hover:text-red-600"
+                        title="Delete this event"
+                        className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
                         onClick={() => setConfirmDeleteEvent(ev)}
                       >
                         <Trash2 className="size-3.5" />
@@ -269,7 +277,9 @@ export function LifecyclePage() {
                       {resignation.status.replace('_', ' ')}
                     </Badge>
                     {resignation.reason && (
-                      <span className="block text-xs text-slate-500">Reason: {resignation.reason}</span>
+                      <span className="block text-xs text-slate-500">
+                        Reason: {resignation.reason}
+                      </span>
                     )}
                   </p>
                   <div className="flex gap-1">
@@ -312,7 +322,8 @@ export function LifecyclePage() {
                             onClick={() =>
                               undoClear.mutate(c.id, {
                                 onSuccess: () => toast.success('Marked as pending again'),
-                                onError: (err) => toast.error('Could not undo', (err as Error).message),
+                                onError: (err) =>
+                                  toast.error('Could not undo', (err as Error).message),
                               })
                             }
                           >
@@ -367,14 +378,26 @@ export function LifecyclePage() {
             <div className="border-t border-slate-100 pt-3" data-testid="exit-templates">
               <div className="mb-2 flex items-center justify-between">
                 <h3 className="text-sm font-semibold text-slate-700">Exit document templates</h3>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  data-testid="new-exit-template"
-                  onClick={() => setTplOpen(true)}
-                >
-                  <Plus className="size-4" /> New template
-                </Button>
+                <span className="flex gap-2">
+                  {exitLetterTypes?.managed && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      data-testid="exit-letter-types-button"
+                      onClick={() => setExitTypesOpen(true)}
+                    >
+                      <Tags className="size-4" /> Document types
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    data-testid="new-exit-template"
+                    onClick={() => setTplOpen(true)}
+                  >
+                    <Plus className="size-4" /> New template
+                  </Button>
+                </span>
               </div>
               {exitTemplates.length === 0 ? (
                 <p className="text-xs text-slate-400" data-testid="exit-templates-empty">
@@ -389,7 +412,7 @@ export function LifecyclePage() {
                       className="flex items-center justify-between rounded-lg border border-slate-100 p-2 text-sm"
                     >
                       <span className="flex items-center gap-2">
-                        <Badge tone="slate">{t.doc_type}</Badge>
+                        <Badge tone="slate">{exitTypeName.get(t.doc_type) ?? t.doc_type}</Badge>
                         {t.title}
                       </span>
                       <span className="flex items-center gap-1">
@@ -402,7 +425,7 @@ export function LifecyclePage() {
                         >
                           <FileText className="size-4" /> Generate
                         </Button>
-                        <TemplateRowActions template={t} docTypes={EXIT_DOC_TYPES} />
+                        <TemplateRowActions template={t} docTypes={exitDocTypes} />
                       </span>
                     </li>
                   ))}
@@ -415,11 +438,12 @@ export function LifecyclePage() {
 
       {tplOpen && (
         <TemplateModal
-          docTypes={EXIT_DOC_TYPES}
+          docTypes={exitDocTypes}
           title="New exit document template"
           onClose={() => setTplOpen(false)}
         />
       )}
+      {exitTypesOpen && <LetterTypesModal stage="exit" onClose={() => setExitTypesOpen(false)} />}
       {editingEvent && (
         <EditEventModal event={editingEvent} onClose={() => setEditingEvent(null)} />
       )}
@@ -551,7 +575,9 @@ function EditExitModal({
 }) {
   const [date, setDate] = useState(resignation.last_working_date)
   const [reason, setReason] = useState(resignation.reason ?? '')
-  const [status, setStatus] = useState(resignation.status as 'pending' | 'in_clearance' | 'completed')
+  const [status, setStatus] = useState(
+    resignation.status as 'pending' | 'in_clearance' | 'completed',
+  )
   return (
     <Modal open onClose={onClose} title="Edit exit" testid="edit-exit-modal">
       <form

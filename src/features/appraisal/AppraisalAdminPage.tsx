@@ -217,8 +217,9 @@ export function AppraisalAdminPage() {
                           variant="outline"
                           data-testid={`appraisal-scorecard-${a.employee?.email}`}
                           onClick={() => setScorecardRow(a)}
+                          title="KRA / KPI marks: the one place to enter them"
                         >
-                          KRA / KPI
+                          KRA / KPI marks
                         </Button>
                         <Button
                           size="sm"
@@ -257,7 +258,16 @@ export function AppraisalAdminPage() {
       {apprModal && selected && (
         <AppraisalModal cycleId={selected.id} onClose={() => setApprModal(false)} />
       )}
-      {detailRow && <DetailsModal appraisal={detailRow} onClose={() => setDetailRow(null)} />}
+      {detailRow && (
+        <DetailsModal
+          appraisal={detailRow}
+          onClose={() => setDetailRow(null)}
+          onOpenScorecard={() => {
+            setScorecardRow(detailRow)
+            setDetailRow(null)
+          }}
+        />
+      )}
       {scorecardRow && (
         <ScorecardModal
           appraisalId={scorecardRow.id}
@@ -333,14 +343,20 @@ export function AppraisalAdminPage() {
   )
 }
 
-function DetailsModal({ appraisal, onClose }: { appraisal: AppraisalRow; onClose: () => void }) {
+function DetailsModal({
+  appraisal,
+  onClose,
+  onOpenScorecard,
+}: {
+  appraisal: AppraisalRow
+  onClose: () => void
+  onOpenScorecard: () => void
+}) {
   const update = useUpdateAppraisal()
   const toast = useToast()
   const [rating, setRating] = useState(
     appraisal.performance_rating ? String(appraisal.performance_rating) : '',
   )
-  const [kra, setKra] = useState(appraisal.kra ?? '')
-  const [kpi, setKpi] = useState(appraisal.kpi ?? '')
   const [managerFeedback, setManagerFeedback] = useState(appraisal.manager_feedback ?? '')
   const [hrFeedback, setHrFeedback] = useState(appraisal.hr_feedback ?? '')
   const marks = appraisalMarks(
@@ -406,8 +422,6 @@ function DetailsModal({ appraisal, onClose }: { appraisal: AppraisalRow; onClose
                 performanceRating: rating ? Number(rating) : null,
                 managerFeedback,
                 hrFeedback,
-                kra,
-                kpi,
               },
               {
                 onSuccess: () => {
@@ -435,25 +449,30 @@ function DetailsModal({ appraisal, onClose }: { appraisal: AppraisalRow; onClose
               ))}
             </Select>
           </div>
-          <div>
-            <Label htmlFor="det-kra">KRA — Key Result Areas</Label>
-            <Textarea
-              id="det-kra"
-              data-testid="details-kra"
-              rows={2}
-              value={kra}
-              onChange={(e) => setKra(e.target.value)}
-            />
-          </div>
-          <div>
-            <Label htmlFor="det-kpi">KPI — Key Performance Indicators</Label>
-            <Textarea
-              id="det-kpi"
-              data-testid="details-kpi"
-              rows={2}
-              value={kpi}
-              onChange={(e) => setKpi(e.target.value)}
-            />
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3"
+            data-testid="details-kra-kpi"
+          >
+            <div className="text-sm">
+              <p className="font-medium text-slate-800">KRA / KPI marks</p>
+              <p className="text-xs text-slate-500">
+                Employee, manager and HR give KRA / KPI marks in one place: the scorecard.
+              </p>
+              {(appraisal.kra || appraisal.kpi) && (
+                <p className="mt-1 text-xs whitespace-pre-wrap text-slate-500">
+                  Earlier notes: {[appraisal.kra, appraisal.kpi].filter(Boolean).join(' · ')}
+                </p>
+              )}
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-testid="details-open-scorecard"
+              onClick={onOpenScorecard}
+            >
+              Open KRA / KPI marks
+            </Button>
           </div>
           <div>
             <Label htmlFor="det-mgr">Manager feedback</Label>
@@ -524,7 +543,11 @@ function CycleModal({ cycle, onClose }: { cycle: AppraisalCycle | null; onClose:
   function lastDay(year: number, monthIdx: number) {
     return new Date(year, monthIdx + 1, 0).getDate()
   }
-  function applyPreset(preset: 'month' | 'quarter' | 'half' | 'year', year: number, monthIdx: number) {
+  function applyPreset(
+    preset: 'month' | 'quarter' | 'half' | 'year',
+    year: number,
+    monthIdx: number,
+  ) {
     const spans: Record<typeof preset, number> = { month: 1, quarter: 3, half: 6, year: 12 }
     const monthsForward = spans[preset] - 1
     const lastMonthIdx = monthIdx + monthsForward
@@ -553,7 +576,8 @@ function CycleModal({ cycle, onClose }: { cycle: AppraisalCycle | null; onClose:
             name: name.trim(),
             periodStart: start,
             periodEnd: end,
-            cycleType: cycleType || typeCode(appraisalTypes.find((type) => type.is_active)?.name ?? ''),
+            cycleType:
+              cycleType || typeCode(appraisalTypes.find((type) => type.is_active)?.name ?? ''),
           }
           const options = {
             onSuccess: () => {
@@ -600,7 +624,9 @@ function CycleModal({ cycle, onClose }: { cycle: AppraisalCycle | null; onClose:
           </p>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div>
-              <Label htmlFor="cyc-year" className="text-xs">Year</Label>
+              <Label htmlFor="cyc-year" className="text-xs">
+                Year
+              </Label>
               <Select
                 id="cyc-year"
                 data-testid="cycle-year"
@@ -612,45 +638,68 @@ function CycleModal({ cycle, onClose }: { cycle: AppraisalCycle | null; onClose:
                 }}
               >
                 {years.map((y) => (
-                  <option key={y} value={y}>{y}</option>
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
                 ))}
               </Select>
             </div>
             <div>
-              <Label htmlFor="cyc-month" className="text-xs">Starts in month</Label>
+              <Label htmlFor="cyc-month" className="text-xs">
+                Starts in month
+              </Label>
               <Select
                 id="cyc-month"
                 data-testid="cycle-month"
                 value={start ? Number(start.slice(5, 7)) - 1 : 0}
                 onChange={(e) => {
                   const m = Number(e.target.value)
-                  const y = start
-                    ? Number(start.slice(0, 4))
-                    : new Date().getFullYear()
+                  const y = start ? Number(start.slice(0, 4)) : new Date().getFullYear()
                   applyPreset('month', y, m)
                 }}
               >
-                {['January','February','March','April','May','June','July','August','September','October','November','December'].map((name, i) => (
-                  <option key={i} value={i}>{name}</option>
+                {[
+                  'January',
+                  'February',
+                  'March',
+                  'April',
+                  'May',
+                  'June',
+                  'July',
+                  'August',
+                  'September',
+                  'October',
+                  'November',
+                  'December',
+                ].map((name, i) => (
+                  <option key={i} value={i}>
+                    {name}
+                  </option>
                 ))}
               </Select>
             </div>
             <div className="col-span-2">
               <Label className="text-xs">Fill period</Label>
               <div className="mt-1 flex flex-wrap gap-1">
-                {(['month','quarter','half','year'] as const).map((preset) => (
+                {(['month', 'quarter', 'half', 'year'] as const).map((preset) => (
                   <button
                     key={preset}
                     type="button"
                     data-testid={`cycle-preset-${preset}`}
                     onClick={() => {
-                      const y = start ? Number(start.slice(0,4)) : new Date().getFullYear()
-                      const m = start ? Number(start.slice(5,7)) - 1 : 0
+                      const y = start ? Number(start.slice(0, 4)) : new Date().getFullYear()
+                      const m = start ? Number(start.slice(5, 7)) - 1 : 0
                       applyPreset(preset, y, m)
                     }}
-                    className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:border-brand-300 hover:text-brand-700"
+                    className="hover:border-brand-300 hover:text-brand-700 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700"
                   >
-                    {preset === 'month' ? 'Monthly' : preset === 'quarter' ? 'Quarterly' : preset === 'half' ? 'Half-yearly' : 'Yearly'}
+                    {preset === 'month'
+                      ? 'Monthly'
+                      : preset === 'quarter'
+                        ? 'Quarterly'
+                        : preset === 'half'
+                          ? 'Half-yearly'
+                          : 'Yearly'}
                   </button>
                 ))}
               </div>
@@ -702,8 +751,6 @@ function AppraisalModal({ cycleId, onClose }: { cycleId: string; onClose: () => 
   const [rating, setRating] = useState('4')
   const [managerFeedback, setManagerFeedback] = useState('')
   const [hrFeedback, setHrFeedback] = useState('')
-  const [kra, setKra] = useState('')
-  const [kpi, setKpi] = useState('')
 
   return (
     <Modal open onClose={onClose} title="Add appraisal" testid="appraisal-modal">
@@ -718,8 +765,6 @@ function AppraisalModal({ cycleId, onClose }: { cycleId: string; onClose: () => 
               performanceRating: Number(rating),
               managerFeedback,
               hrFeedback,
-              kra,
-              kpi,
             },
             {
               onSuccess: () => {
@@ -761,26 +806,9 @@ function AppraisalModal({ cycleId, onClose }: { cycleId: string; onClose: () => 
             ))}
           </Select>
         </div>
-        <div>
-          <Label htmlFor="appr-kra">KRA — Key Result Areas</Label>
-          <Textarea
-            id="appr-kra"
-            data-testid="appraisal-kra"
-            rows={2}
-            value={kra}
-            onChange={(e) => setKra(e.target.value)}
-          />
-        </div>
-        <div>
-          <Label htmlFor="appr-kpi">KPI — Key Performance Indicators</Label>
-          <Textarea
-            id="appr-kpi"
-            data-testid="appraisal-kpi"
-            rows={2}
-            value={kpi}
-            onChange={(e) => setKpi(e.target.value)}
-          />
-        </div>
+        <p className="text-xs text-slate-500">
+          KRA / KPI marks are given after the appraisal is added, with the “KRA / KPI marks” button.
+        </p>
         <div>
           <Label htmlFor="appr-fb">Manager feedback</Label>
           <Textarea

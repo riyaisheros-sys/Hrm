@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Download, Paperclip, Plus, Trash2 } from 'lucide-react'
+import { Download, Paperclip, Pencil, Plus, Trash2 } from 'lucide-react'
 import {
   getPolicyAttachmentUrl,
   parseAttachments,
@@ -10,6 +10,7 @@ import {
   usePolicyVersions,
   usePublishVersion,
   useRemovePolicyAttachment,
+  useUpdatePolicy,
   type Policy,
 } from './hooks'
 import { useToast } from '@/components/ui/toast-context'
@@ -32,6 +33,7 @@ export function PolicyAdminPage() {
   const { data: versions = [] } = usePolicyVersions(selected?.id ?? null)
   const [newOpen, setNewOpen] = useState(false)
   const [publishOpen, setPublishOpen] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<Policy | null>(null)
 
   return (
@@ -77,10 +79,25 @@ export function PolicyAdminPage() {
                 <div className="flex gap-2">
                   <Button
                     size="sm"
-                    data-testid="publish-version-button"
-                    onClick={() => setPublishOpen(true)}
+                    variant="outline"
+                    data-testid="edit-policy-button"
+                    onClick={() => {
+                      setSelectedId(selected.id)
+                      setEditOpen(true)
+                    }}
                   >
-                    Publish new version
+                    <Pencil className="size-4" /> Edit details
+                  </Button>
+                  <Button
+                    size="sm"
+                    data-testid="publish-version-button"
+                    onClick={() => {
+                      setSelectedId(selected.id)
+                      setPublishOpen(true)
+                    }}
+                    title="Edit the policy text: starts from the current version and publishes it as a new one"
+                  >
+                    Edit text / new version
                   </Button>
                   <Button
                     size="sm"
@@ -127,8 +144,18 @@ export function PolicyAdminPage() {
       </div>
 
       {newOpen && <NewPolicyModal onClose={() => setNewOpen(false)} />}
+      {editOpen && selected && (
+        <NewPolicyModal key={selected.id} editing={selected} onClose={() => setEditOpen(false)} />
+      )}
       {publishOpen && selected && (
-        <PublishModal policyId={selected.id} onClose={() => setPublishOpen(false)} />
+        <PublishModal
+          policyId={selected.id}
+          initialContent={
+            (versions.find((v) => v.version === selected.current_version) ?? versions[0])
+              ?.content ?? ''
+          }
+          onClose={() => setPublishOpen(false)}
+        />
       )}
       {confirmDelete && (
         <DeleteConfirmModal
@@ -279,29 +306,35 @@ function DeleteConfirmModal({
   )
 }
 
-function NewPolicyModal({ onClose }: { onClose: () => void }) {
+function NewPolicyModal({ onClose, editing }: { onClose: () => void; editing?: Policy }) {
   const create = useCreatePolicy()
+  const update = useUpdatePolicy()
   const { data: categoryOptions = [] } = useMasterItems('policy_categories')
   const toast = useToast()
-  const [category, setCategory] = useState('general')
-  const [title, setTitle] = useState('')
+  const [category, setCategory] = useState(editing?.category ?? 'general')
+  const [title, setTitle] = useState(editing?.title ?? '')
+  const activeOptions = categoryOptions.filter((item) => item.is_active || item.name === category)
 
   return (
-    <Modal open onClose={onClose} title="New policy" testid="policy-modal">
+    <Modal
+      open
+      onClose={onClose}
+      title={editing ? 'Edit policy' : 'New policy'}
+      testid="policy-modal"
+    >
       <form
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault()
-          create.mutate(
-            { category, title: title.trim() },
-            {
-              onSuccess: () => {
-                toast.success('Policy created')
-                onClose()
-              },
-              onError: (err) => toast.error('Failed', (err as Error).message),
+          const done = {
+            onSuccess: () => {
+              toast.success(editing ? 'Policy saved' : 'Policy created')
+              onClose()
             },
-          )
+            onError: (err: unknown) => toast.error('Failed', (err as Error).message),
+          }
+          if (editing) update.mutate({ id: editing.id, category, title: title.trim() }, done)
+          else create.mutate({ category, title: title.trim() }, done)
         }}
       >
         <div>
@@ -312,13 +345,14 @@ function NewPolicyModal({ onClose }: { onClose: () => void }) {
             value={category}
             onChange={(e) => setCategory(e.target.value)}
           >
-            {categoryOptions
-              .filter((item) => item.is_active)
-              .map((item) => (
-                <option key={item.id} value={item.name}>
-                  {item.name}
-                </option>
-              ))}
+            {!activeOptions.some((item) => item.name === category) && (
+              <option value={category}>{category}</option>
+            )}
+            {activeOptions.map((item) => (
+              <option key={item.id} value={item.name}>
+                {item.name}
+              </option>
+            ))}
           </Select>
         </div>
         <div>
@@ -335,8 +369,12 @@ function NewPolicyModal({ onClose }: { onClose: () => void }) {
           <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" data-testid="create-policy-submit" loading={create.isPending}>
-            Create
+          <Button
+            type="submit"
+            data-testid="create-policy-submit"
+            loading={create.isPending || update.isPending}
+          >
+            {editing ? 'Save' : 'Create'}
           </Button>
         </div>
       </form>
@@ -344,14 +382,28 @@ function NewPolicyModal({ onClose }: { onClose: () => void }) {
   )
 }
 
-function PublishModal({ policyId, onClose }: { policyId: string; onClose: () => void }) {
+function PublishModal({
+  policyId,
+  initialContent,
+  onClose,
+}: {
+  policyId: string
+  initialContent: string
+  onClose: () => void
+}) {
   const publish = usePublishVersion()
   const toast = useToast()
-  const [content, setContent] = useState('')
+  // Start from the current text so a small correction does not mean retyping.
+  const [content, setContent] = useState(initialContent)
   const [changeNote, setChangeNote] = useState('')
 
   return (
-    <Modal open onClose={onClose} title="Publish new version" testid="publish-modal">
+    <Modal
+      open
+      onClose={onClose}
+      title="Edit text and publish a new version"
+      testid="publish-modal"
+    >
       <form
         className="space-y-4"
         onSubmit={(e) => {
@@ -373,7 +425,7 @@ function PublishModal({ policyId, onClose }: { policyId: string; onClose: () => 
           <Textarea
             id="pv-content"
             data-testid="version-content"
-            rows={5}
+            rows={10}
             value={content}
             onChange={(e) => setContent(e.target.value)}
             required

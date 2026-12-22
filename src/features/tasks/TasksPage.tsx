@@ -4,7 +4,26 @@ import { usePagination } from '@/lib/usePagination'
 import { Pagination } from '@/components/ui/Pagination'
 import { SortFilterTh } from '@/components/ui/SortFilterTh'
 import { useTableControls } from '@/lib/useTableControls'
-import { Check, CheckCheck, ChevronDown, ChevronRight, Eye, EyeOff, FolderOpen, Gauge, History, MessageSquarePlus, Pencil, Plus, Send, Settings2, Trash2, Undo2, Users as UsersIcon, X } from 'lucide-react'
+import {
+  Check,
+  CheckCheck,
+  ChevronDown,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  FolderOpen,
+  Gauge,
+  History,
+  MessageSquarePlus,
+  Pencil,
+  Plus,
+  Send,
+  Settings2,
+  Trash2,
+  Undo2,
+  Users as UsersIcon,
+  X,
+} from 'lucide-react'
 import {
   useCreateStatus,
   useCreateTask,
@@ -316,16 +335,23 @@ export function TasksPage() {
           <div data-testid="task-assignee">
             <PersonChip name={t.assignee?.full_name || t.assignee?.email || 'Unassigned'} />
           </div>
-          <div className="mt-1 pl-8 text-xs whitespace-nowrap text-slate-500" data-testid="task-creator">
+          <div
+            className="mt-1 pl-8 text-xs whitespace-nowrap text-slate-500"
+            data-testid="task-creator"
+          >
             by {t.creator?.full_name || t.creator?.email || '—'}
           </div>
         </Td>
-        <Td className="whitespace-nowrap text-xs text-slate-500">
+        <Td className="text-xs whitespace-nowrap text-slate-500">
           <div data-testid="task-created-at">Created {formatDate(t.created_at)}</div>
           <div
             data-testid="task-completed-at"
             className={
-              t.status?.slug === 'rejected' ? 'text-red-600' : t.completed_at ? 'text-emerald-700' : ''
+              t.status?.slug === 'rejected'
+                ? 'text-red-600'
+                : t.completed_at
+                  ? 'text-emerald-700'
+                  : ''
             }
           >
             {t.status?.slug === 'rejected'
@@ -665,10 +691,18 @@ export function TasksPage() {
               <SortFilterTh controls={controls} k="title" className="left-10 z-20">
                 Task
               </SortFilterTh>
-              <SortFilterTh controls={controls} k="assignee">Assigned to / by</SortFilterTh>
-              <SortFilterTh controls={controls} k="created" filterable={false}>Dates</SortFilterTh>
-              <SortFilterTh controls={controls} k="progress" filterable={false}>Progress</SortFilterTh>
-              <SortFilterTh controls={controls} k="status">Status</SortFilterTh>
+              <SortFilterTh controls={controls} k="assignee">
+                Assigned to / by
+              </SortFilterTh>
+              <SortFilterTh controls={controls} k="created" filterable={false}>
+                Dates
+              </SortFilterTh>
+              <SortFilterTh controls={controls} k="progress" filterable={false}>
+                Progress
+              </SortFilterTh>
+              <SortFilterTh controls={controls} k="status">
+                Status
+              </SortFilterTh>
               <Th className="sticky right-0 z-20 w-px bg-slate-50 shadow-[-4px_0_6px_-4px_rgba(0,0,0,0.08)]" />
             </tr>
           </Thead>
@@ -731,7 +765,9 @@ export function TasksPage() {
                       <div className="mt-0.5 ml-6 flex flex-wrap items-center gap-1.5 text-xs font-normal">
                         <span
                           data-delay={getTaskDelay(first.due_date, first.completed_at).state}
-                          className={dueDateClass(getTaskDelay(first.due_date, first.completed_at).state)}
+                          className={dueDateClass(
+                            getTaskDelay(first.due_date, first.completed_at).state,
+                          )}
                         >
                           due {formatDate(first.due_date)}
                         </span>
@@ -748,11 +784,11 @@ export function TasksPage() {
                       </div>
                     )}
                   </Td>
-                  <Td className="whitespace-nowrap text-xs text-slate-500">
+                  <Td className="text-xs whitespace-nowrap text-slate-500">
                     Created {formatDate(first.created_at)}
                     <div>by {first.creator?.full_name || first.creator?.email || '—'}</div>
                   </Td>
-                  <Td className="whitespace-nowrap text-xs text-slate-500">
+                  <Td className="text-xs whitespace-nowrap text-slate-500">
                     {done}/{total} completed
                   </Td>
                   <Td>
@@ -860,14 +896,14 @@ function NewTaskModal({
   const [categoryId, setCategoryId] = useState('')
 
   const sortedUsers = useMemo(
-    () => users.slice().sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email)),
+    () =>
+      users.slice().sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email)),
     [users],
   )
   const singleAssignee = assigneeIds.size === 1 ? [...assigneeIds][0] : null
   const { data: assigneeOpen = 0 } = useOpenTaskCount(singleAssignee)
   const { data: assigneeCap = 25 } = useEffectiveCapacity(singleAssignee)
-  const overCap =
-    !!singleAssignee && singleAssignee !== userId && assigneeOpen >= assigneeCap
+  const overCap = !!singleAssignee && singleAssignee !== userId && assigneeOpen >= assigneeCap
 
   function toggleAssignee(id: string) {
     setAssigneeIds((prev) => {
@@ -1244,9 +1280,7 @@ function EditTaskModal({
               >
                 {users
                   .slice()
-                  .sort((a, b) =>
-                    (a.full_name || a.email).localeCompare(b.full_name || b.email),
-                  )
+                  .sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email))
                   .map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.full_name || u.email}
@@ -1540,7 +1574,7 @@ function HistoryModal({ task, onClose }: { task: TaskRow; onClose: () => void })
     <Modal open onClose={onClose} title={`History: ${task.title}`} testid="history-modal">
       <div className="space-y-5">
         <section>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <h3 className="mb-2 text-xs font-semibold tracking-wide text-slate-500 uppercase">
             Status history
           </h3>
           {isLoading ? (
@@ -1570,7 +1604,7 @@ function HistoryModal({ task, onClose }: { task: TaskRow; onClose: () => void })
         </section>
 
         <section>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <h3 className="mb-2 text-xs font-semibold tracking-wide text-slate-500 uppercase">
             Planning updates
           </h3>
           {planningLoading ? (
@@ -1594,7 +1628,9 @@ function HistoryModal({ task, onClose }: { task: TaskRow; onClose: () => void })
                   >
                     <p className="text-sm font-medium text-slate-800">
                       {formatDate(s.plan_date)}
-                      {win && <span className="ml-2 text-xs font-normal text-slate-500">{win}</span>}
+                      {win && (
+                        <span className="ml-2 text-xs font-normal text-slate-500">{win}</span>
+                      )}
                       {typeof s.progress === 'number' && (
                         <Badge tone="blue" className="ml-2">
                           {s.progress}%
@@ -1604,16 +1640,12 @@ function HistoryModal({ task, onClose }: { task: TaskRow; onClose: () => void })
                     <p className="text-xs text-slate-500">
                       {s.user?.full_name || s.user?.email || 'Unknown'}
                       {s.task_name && s.task_name !== task.title && (
-                        <span className="ml-1 italic text-slate-400">— {s.task_name}</span>
+                        <span className="ml-1 text-slate-400 italic">— {s.task_name}</span>
                       )}
                     </p>
-                    {s.remarks && (
-                      <p className="mt-0.5 text-sm text-slate-600">{s.remarks}</p>
-                    )}
+                    {s.remarks && <p className="mt-0.5 text-sm text-slate-600">{s.remarks}</p>}
                     {s.challenges && (
-                      <p className="mt-0.5 text-sm text-amber-700">
-                        Challenge: {s.challenges}
-                      </p>
+                      <p className="mt-0.5 text-sm text-amber-700">Challenge: {s.challenges}</p>
                     )}
                   </li>
                 )
@@ -1680,7 +1712,12 @@ function StatusMasterModal({ onClose }: { onClose: () => void }) {
                   <Button size="sm" type="submit" loading={rename.isPending}>
                     Save
                   </Button>
-                  <Button size="sm" variant="outline" type="button" onClick={() => setEditing(null)}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    type="button"
+                    onClick={() => setEditing(null)}
+                  >
                     Cancel
                   </Button>
                 </form>
@@ -1694,7 +1731,7 @@ function StatusMasterModal({ onClose }: { onClose: () => void }) {
                     <button
                       aria-label={`Rename ${s.name}`}
                       title="Rename"
-                      className="text-slate-400 hover:text-brand-600"
+                      className="hover:text-brand-600 text-slate-400"
                       onClick={() => setEditing({ id: s.id, name: s.name })}
                     >
                       <Pencil className="size-4" />
@@ -1837,7 +1874,10 @@ function LifecycleActions({
       <button
         data-testid={testid}
         onClick={onClick}
-        className={cn('inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium', tones[tone])}
+        className={cn(
+          'inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium',
+          tones[tone],
+        )}
       >
         {icon}
         {label}
@@ -1852,25 +1892,28 @@ function LifecycleActions({
           'Accept',
           'task-accept',
           <Check className="size-3.5" />,
-          () =>
-            accept.mutate(
-              { taskId: task.id },
-              { onSuccess: (r) => okWarn(r), onError: fail },
-            ),
+          () => accept.mutate({ taskId: task.id }, { onSuccess: (r) => okWarn(r), onError: fail }),
           'emerald',
         )}
       {actions.canReject &&
-        btn('Reject', 'task-reject', <X className="size-3.5" />, () => setReasonModal('reject'), 'red')}
-      {actions.canStart &&
         btn(
-          'Start',
-          'task-start',
-          <Send className="size-3.5" />,
-          () => start.mutate(task.id, { onError: fail }),
+          'Reject',
+          'task-reject',
+          <X className="size-3.5" />,
+          () => setReasonModal('reject'),
+          'red',
+        )}
+      {actions.canStart &&
+        btn('Start', 'task-start', <Send className="size-3.5" />, () =>
+          start.mutate(task.id, { onError: fail }),
         )}
       {(actions.canSubmit || actions.canResubmit) &&
         btn(
-          actions.canResubmit ? 'Resubmit' : task.created_by === task.assignee_id ? 'Mark done' : 'Submit for approval',
+          actions.canResubmit
+            ? 'Resubmit'
+            : task.created_by === task.assignee_id
+              ? 'Mark done'
+              : 'Submit for approval',
           'task-submit',
           <CheckCheck className="size-3.5" />,
           () => setConfirmSubmit(true),
@@ -1903,7 +1946,9 @@ function LifecycleActions({
       {reasonModal && (
         <ReasonModal
           title={reasonModal === 'reject' ? 'Reject assignment' : 'Send task back for rework'}
-          label={reasonModal === 'reject' ? 'Why are you declining this task?' : 'What needs changing?'}
+          label={
+            reasonModal === 'reject' ? 'Why are you declining this task?' : 'What needs changing?'
+          }
           confirmLabel={reasonModal === 'reject' ? 'Reject' : 'Send back'}
           loading={reject.isPending || rework.isPending}
           onClose={() => setReasonModal(null)}
@@ -1913,7 +1958,9 @@ function LifecycleActions({
               { taskId: task.id, reason },
               {
                 onSuccess: () => {
-                  toast.success(reasonModal === 'reject' ? 'Assignment rejected' : 'Sent back for rework')
+                  toast.success(
+                    reasonModal === 'reject' ? 'Assignment rejected' : 'Sent back for rework',
+                  )
                   setReasonModal(null)
                 },
                 onError: fail,
@@ -1994,7 +2041,12 @@ function ReasonModal({
           <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" data-testid="task-reason-submit" loading={loading} disabled={required && !reason.trim()}>
+          <Button
+            type="submit"
+            data-testid="task-reason-submit"
+            loading={loading}
+            disabled={required && !reason.trim()}
+          >
             {confirmLabel}
           </Button>
         </div>
@@ -2012,7 +2064,7 @@ function ApprovalsSummary({ tasks, userId }: { tasks: TaskRow[]; userId: string 
     (t) =>
       t.status?.slug === 'awaiting_approval' &&
       t.assignee_id !== userId &&
-      (t.created_by === userId /* approver fallback — reporting-manager link lives on profiles */),
+      t.created_by === userId /* approver fallback — reporting-manager link lives on profiles */,
   ).length
   if (!owed) return null
   return (
@@ -2038,7 +2090,11 @@ function CapacityCallout({ userId }: { userId: string }) {
       title="Open tasks you hold against your task capacity. Above it, planning new work is blocked."
       className={cn(
         'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold',
-        over ? 'bg-red-50 text-red-700' : open === cap ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-600',
+        over
+          ? 'bg-red-50 text-red-700'
+          : open === cap
+            ? 'bg-amber-50 text-amber-700'
+            : 'bg-slate-100 text-slate-600',
       )}
     >
       My capacity: {open} / {cap} open{over ? ' — close some before planning' : ''}
@@ -2128,7 +2184,7 @@ function TaskSummaryCards({
           className={cn(
             'rounded-xl border px-4 py-3 text-left transition hover:shadow-sm',
             c.tone,
-            c.active && c.key !== 'open' && 'ring-2 ring-offset-1 ring-current',
+            c.active && c.key !== 'open' && 'ring-2 ring-current ring-offset-1',
           )}
         >
           <div className="text-2xl font-bold tabular-nums">{c.value}</div>

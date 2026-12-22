@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Pencil, Trash2 } from 'lucide-react'
-import { useDeleteTemplate, type OnboardingTemplate } from './hooks'
+import { useDeleteTemplate, type LetterType, type OnboardingTemplate } from './hooks'
 import { TemplateModal } from './TemplateModal'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { useToast } from '@/components/ui/toast-context'
@@ -11,7 +11,7 @@ export function TemplateRowActions({
   docTypes,
 }: {
   template: OnboardingTemplate
-  docTypes: readonly string[]
+  docTypes: readonly LetterType[]
 }) {
   const remove = useDeleteTemplate()
   const toast = useToast()
@@ -49,8 +49,8 @@ export function TemplateRowActions({
           onClose={() => setDeleting(false)}
           message={
             <p>
-              Delete template <span className="font-semibold text-slate-900">{template.title}</span>?
-              Letters already generated are not affected. This cannot be undone.
+              Delete template <span className="font-semibold text-slate-900">{template.title}</span>
+              ? Letters already generated are not affected. This cannot be undone.
             </p>
           }
           onConfirm={() =>

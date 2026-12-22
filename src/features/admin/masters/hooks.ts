@@ -80,14 +80,20 @@ export function useSaveMasterItem(kind: MasterKind) {
       // leave_types has a NOT NULL slug (unique) — generate from the name on
       // create so the simple CRUD widget doesn't need a dedicated input.
       if (kind === 'leave_types' && !input.id) values.slug = codeFor(input.name)
-      const { error } = input.id
+      const { data, error } = input.id
         ? await masterTable(kind)
             .update(values as never)
             .eq('id', input.id)
-        : await masterTable(kind).insert(values as never)
+            .select('id')
+        : await masterTable(kind)
+            .insert(values as never)
+            .select('id')
       if (error) throw error
+      if (!data?.length) throw new Error('Not allowed to change this master')
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['central-master', kind] }),
+    // Masters feed many screens (Doc Vault types, leave types, …) with their
+    // own cached lists, so refresh everything.
+    onSuccess: () => qc.invalidateQueries(),
   })
 }
 
@@ -95,10 +101,17 @@ export function useDeleteMasterItem(kind: MasterKind) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await masterTable(kind).delete().eq('id', id)
-      if (error) throw error
+      const { data, error } = await masterTable(kind).delete().eq('id', id).select('id')
+      if (error) {
+        if (error.code === '23503')
+          throw new Error(
+            'Records still use this item, so it cannot be deleted. Turn it off instead.',
+          )
+        throw error
+      }
+      if (!data?.length) throw new Error('Not allowed to delete this master')
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['central-master', kind] }),
+    onSuccess: () => qc.invalidateQueries(),
   })
 }
 
