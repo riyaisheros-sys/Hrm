@@ -63,7 +63,7 @@ export function useTaskStatuses() {
 export function useTasks() {
   return useQuery({
     queryKey: ['tasks'],
-    refetchInterval: 5000, // resilience fallback; Realtime drives instant updates
+    refetchInterval: 30_000, // resilience fallback; Realtime drives instant updates
     queryFn: async () => {
       const { data, error } = await supabase
         .from('tasks')

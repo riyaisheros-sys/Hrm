@@ -377,6 +377,8 @@ function SlotFormModal({
               remarks: working,
               startTime: start,
               endTime: end,
+              // Known links save a lookup; unknown (still loading) are looked up.
+              previousTaskIds: slot ? linkedIds : [],
             },
             {
               onSuccess: () => {

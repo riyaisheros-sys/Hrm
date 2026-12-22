@@ -90,15 +90,15 @@ const KINDS: Array<SimpleMaster | LinkedMaster> = [
     kind: 'linked',
     module: 'Tasks',
     label: 'Task Statuses',
-    href: '/tasks',
-    note: 'Open Tasks → Statuses dialog',
+    href: '/tasks?open=statuses',
+    note: 'Opens the Task statuses dialog',
   },
   {
     kind: 'linked',
     module: 'Tasks',
     label: 'Task capacity',
-    href: '/tasks',
-    note: 'Open Tasks → Statuses dialog',
+    href: '/tasks?open=capacity',
+    note: 'Opens Task capacity: open tasks per employee and their limits',
   },
 
   // Attendance

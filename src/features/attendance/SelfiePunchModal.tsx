@@ -18,9 +18,17 @@ const REASON_TEXT: Record<string, string> = {
     'Punching is locked: your last worked day isn’t fully planned. Cover all its working hours with slots, or ask an admin to unlock.',
 }
 
+/** Longest side of the stored selfie; small enough to upload fast on a weak connection. */
+const SELFIE_MAX_PX = 480
+/** Punch without waiting longer than this for the photo upload (it keeps going in the background). */
+const UPLOAD_WAIT_MS = 15_000
+
 async function captureSelfie(video: HTMLVideoElement | null): Promise<Blob> {
-  const w = video?.videoWidth || 320
-  const h = video?.videoHeight || 240
+  const srcW = video?.videoWidth || 320
+  const srcH = video?.videoHeight || 240
+  const scale = Math.min(1, SELFIE_MAX_PX / Math.max(srcW, srcH))
+  const w = Math.round(srcW * scale)
+  const h = Math.round(srcH * scale)
   const canvas = document.createElement('canvas')
   canvas.width = w
   canvas.height = h
@@ -36,7 +44,7 @@ async function captureSelfie(video: HTMLVideoElement | null): Promise<Blob> {
     ctx.fillText(`selfie ${new Date().toISOString()}`, 8, h / 2)
   }
   return new Promise<Blob>((resolve) =>
-    canvas.toBlob((b) => resolve(b as Blob), 'image/jpeg', 0.8),
+    canvas.toBlob((b) => resolve(b as Blob), 'image/jpeg', 0.75),
   )
 }
 
@@ -58,7 +66,35 @@ export function SelfiePunchModal({
   const [coords, setCoords] = useState<Coords | null>(null)
   const [locating, setLocating] = useState(true)
   const [geoError, setGeoError] = useState<string | null>(null)
+  const [askingPermission, setAskingPermission] = useState(false)
+  const [locateStart, setLocateStart] = useState(() => Date.now())
+  const [now, setNow] = useState(() => Date.now())
+  const waited = Math.max(0, Math.floor((now - locateStart) / 1000))
   const [result, setResult] = useState<PunchResult | null>(null)
+  const [stage, setStage] = useState<'idle' | 'photo' | 'saving'>('idle')
+  const [saveError, setSaveError] = useState<string | null>(null)
+
+  // The first reading inside the office radius is enough (same rule as the server).
+  const configRef = useRef(config)
+  useEffect(() => {
+    configRef.current = config
+  }, [config])
+  const locate = () =>
+    getCurrentCoords({
+      goodEnough: (c) => {
+        const cfg = configRef.current
+        if (!cfg) return false
+        const d = haversineMeters(cfg.office_lat, cfg.office_lng, c.latitude, c.longitude)
+        return d <= cfg.radius_meters + Math.min(c.accuracy ?? 0, cfg.location_accuracy_cap_m)
+      },
+      onWaitingForPermission: () => setAskingPermission(true),
+    })
+
+  useEffect(() => {
+    if (!locating) return
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [locating])
 
   // Start the camera (best-effort) and acquire location on open.
   useEffect(() => {
@@ -80,10 +116,14 @@ export function SelfiePunchModal({
         /* camera unavailable — punch still proceeds with a fallback frame */
       })
 
-    getCurrentCoords()
+    locate()
       .then((c) => active && setCoords(c))
       .catch((e: Error) => active && setGeoError(e.message))
-      .finally(() => active && setLocating(false))
+      .finally(() => {
+        if (!active) return
+        setLocating(false)
+        setAskingPermission(false)
+      })
 
     return () => {
       active = false
@@ -92,13 +132,18 @@ export function SelfiePunchModal({
   }, [])
 
   function retryLocation() {
+    setLocateStart(Date.now())
+    setNow(Date.now())
     setLocating(true)
     setGeoError(null)
     setResult(null)
-    getCurrentCoords()
+    locate()
       .then((c) => setCoords(c))
       .catch((e: Error) => setGeoError(e.message))
-      .finally(() => setLocating(false))
+      .finally(() => {
+        setLocating(false)
+        setAskingPermission(false)
+      })
   }
 
   const distance =
@@ -127,23 +172,41 @@ export function SelfiePunchModal({
       })
       return
     }
+    if (stage !== 'idle') return
     setResult(null)
-    const blob = await captureSelfie(videoRef.current)
-    const workDate = todayInTz(config.timezone)
-    const path = `${user!.id}/${workDate}/${crypto.randomUUID()}.jpg`
-    const upload = await supabase.storage
-      .from('selfies')
-      .upload(path, blob, { contentType: 'image/jpeg', upsert: false })
+    setSaveError(null)
+    try {
+      setStage('photo')
+      const blob = await captureSelfie(videoRef.current)
+      const workDate = todayInTz(config.timezone)
+      const path = `${user!.id}/${workDate}/${crypto.randomUUID()}.jpg`
+      // A slow upload must not hold up the punch: after the wait it finishes in the background.
+      const uploaded = await Promise.race([
+        supabase.storage
+          .from('selfies')
+          .upload(path, blob, { contentType: 'image/jpeg', upsert: false })
+          .then((r) => !r.error)
+          .catch(() => false),
+        new Promise<'slow'>((r) => setTimeout(() => r('slow'), UPLOAD_WAIT_MS)),
+      ])
 
-    const res = await punch.mutateAsync({
-      type,
-      lat: coords.latitude,
-      lng: coords.longitude,
-      accuracy: coords.accuracy,
-      selfiePath: upload.error ? null : path,
-    })
-    setResult(res)
-    if (res.ok) onSuccess(res)
+      setStage('saving')
+      const res = await punch.mutateAsync({
+        type,
+        lat: coords.latitude,
+        lng: coords.longitude,
+        accuracy: coords.accuracy,
+        selfiePath: uploaded === false ? null : path,
+      })
+      setResult(res)
+      if (res.ok) onSuccess(res)
+    } catch (e) {
+      setSaveError(
+        `The punch was not saved: ${(e as Error).message || 'network error'}. Check your internet connection and try again.`,
+      )
+    } finally {
+      setStage('idle')
+    }
   }
 
   return (
@@ -172,8 +235,12 @@ export function SelfiePunchModal({
         <div className="flex items-center gap-2 text-sm" data-testid="punch-location">
           <MapPin className="size-4 text-slate-400" />
           {locating ? (
-            <span className="flex items-center gap-2 text-slate-500">
-              <Spinner className="size-3" /> Acquiring location…
+            <span className="flex items-center gap-2 text-slate-500" data-testid="locating">
+              <Spinner className="size-3" />
+              {askingPermission
+                ? 'Allow location access in the browser prompt (next to the address bar)…'
+                : 'Acquiring location…'}
+              {waited >= 3 && <span className="tabular-nums text-slate-400">{waited}s</span>}
             </span>
           ) : geoError ? (
             <span className="text-red-600">{geoError}</span>
@@ -208,18 +275,32 @@ export function SelfiePunchModal({
           </div>
         )}
 
+        {saveError && (
+          <div
+            role="alert"
+            data-testid="punch-save-error"
+            className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+          >
+            {saveError}
+          </div>
+        )}
+
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button
             data-testid="capture-punch-button"
-            loading={punch.isPending}
+            loading={stage !== 'idle'}
             disabled={locating || !!geoError}
             onClick={handlePunch}
           >
-            <Camera className="size-4" />
-            Capture &amp; {type === 'in' ? 'Punch In' : 'Punch Out'}
+            {stage === 'idle' && <Camera className="size-4" />}
+            {stage === 'photo'
+              ? 'Uploading photo…'
+              : stage === 'saving'
+                ? 'Saving punch…'
+                : `Capture & ${type === 'in' ? 'Punch In' : 'Punch Out'}`}
           </Button>
         </div>
       </div>

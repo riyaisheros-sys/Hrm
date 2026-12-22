@@ -60,7 +60,7 @@ export function useMyLeaveRequests() {
   return useQuery({
     queryKey: ['my-leave', user?.id],
     enabled: !!user,
-    refetchInterval: 5000, // resilience fallback alongside realtime
+    refetchInterval: 30_000, // resilience fallback alongside realtime
     queryFn: async () => {
       const { data, error } = await supabase
         .from('leave_requests')
@@ -79,7 +79,7 @@ export function useMyBalances() {
   return useQuery({
     queryKey: ['my-balances', user?.id],
     enabled: !!user,
-    refetchInterval: 5000,
+    refetchInterval: 30_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('leave_balances')
@@ -194,7 +194,7 @@ export function useCancelLeave() {
 export function usePendingApprovals() {
   return useQuery({
     queryKey: ['leave-approvals'],
-    refetchInterval: 5000,
+    refetchInterval: 30_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('leave_requests')
@@ -214,7 +214,7 @@ export function usePendingApprovals() {
 export function useAllLeaveRequests() {
   return useQuery({
     queryKey: ['leave-all'],
-    refetchInterval: 5000,
+    refetchInterval: 30_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('leave_requests')

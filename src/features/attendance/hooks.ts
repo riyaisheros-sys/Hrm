@@ -150,7 +150,7 @@ export function useAdminAttendance(from: string, to: string) {
     enabled: !!from && !!to,
     // Realtime drives instant updates; this poll is a resilience fallback so the
     // live monitor stays correct even if a websocket drops.
-    refetchInterval: 5000,
+    refetchInterval: 30_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('attendance_days')

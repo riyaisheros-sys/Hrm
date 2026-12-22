@@ -76,6 +76,8 @@ export function useUpsertSlot() {
       remarks?: string
       startTime?: string | null
       endTime?: string | null
+      /** Tasks already linked to this slot, when known (saves a lookup). New slot: []. */
+      previousTaskIds?: string[]
     }) => {
       const taskIds = [...new Set((s.taskIds ?? (s.taskId ? [s.taskId] : [])).filter(Boolean))]
       const { data: saved, error } = await supabase.from('planning_slots').upsert(
@@ -95,12 +97,24 @@ export function useUpsertSlot() {
         },
         { onConflict: 'user_id,plan_date,kind,slot_index' },
       )
-        .select('id')
+        .select('*')
         .single()
       if (error) throw error
-      await syncSlotTasks(saved.id, taskIds)
+      await syncSlotTasks(saved.id, taskIds, s.previousTaskIds)
+      return { slot: saved as PlanningSlot, taskIds }
     },
-    onSuccess: () => {
+    onSuccess: ({ slot, taskIds }) => {
+      // Show the saved slot at once instead of waiting for the list to reload.
+      qc.setQueryData<PlanningSlot[]>(
+        ['planning-slots', slot.user_id, slot.plan_date, slot.kind],
+        (rows) =>
+          rows
+            ? [...rows.filter((r) => r.id !== slot.id && r.slot_index !== slot.slot_index), slot].sort(
+                (a, b) => a.slot_index - b.slot_index,
+              )
+            : rows,
+      )
+      qc.setQueryData(['slot-tasks', slot.id], taskIds)
       qc.invalidateQueries({ queryKey: ['planning-slots'] })
       qc.invalidateQueries({ queryKey: ['slot-tasks'] })
     },
@@ -111,34 +125,39 @@ export function useUpsertSlot() {
 const slotTasks = () => supabase.from('planning_slot_tasks' as 'planning_slots')
 
 /** Make the slot's linked tasks exactly `taskIds`. */
-async function syncSlotTasks(slotId: string, taskIds: string[]) {
-  const { data, error } = await slotTasks()
-    .select('task_id' as '*')
-    .eq('slot_id' as 'id', slotId)
-  if (error) {
-    // Before the migration only one task per slot is possible.
-    if (taskIds.length > 1)
-      throw new Error(
-        'Several tasks in one slot needs the pending database update. The first task was saved.',
-      )
-    return
+async function syncSlotTasks(slotId: string, taskIds: string[], previous?: string[]) {
+  let have: Set<string>
+  if (previous) {
+    have = new Set(previous)
+  } else {
+    const { data, error } = await slotTasks()
+      .select('task_id' as '*')
+      .eq('slot_id' as 'id', slotId)
+    if (error) {
+      // Before the migration only one task per slot is possible.
+      if (taskIds.length > 1)
+        throw new Error(
+          'Several tasks in one slot needs the pending database update. The first task was saved.',
+        )
+      return
+    }
+    have = new Set(((data ?? []) as unknown as { task_id: string }[]).map((r) => r.task_id))
   }
-  const have = new Set(((data ?? []) as unknown as { task_id: string }[]).map((r) => r.task_id))
   const add = taskIds.filter((id) => !have.has(id))
   const drop = [...have].filter((id) => !taskIds.includes(id))
-  if (add.length) {
-    const { error: e } = await slotTasks().insert(
-      add.map((task_id) => ({ slot_id: slotId, task_id })) as never,
-    )
-    if (e) throw e
-  }
-  if (drop.length) {
-    const { error: e } = await slotTasks()
-      .delete()
-      .eq('slot_id' as 'id', slotId)
-      .in('task_id' as 'id', drop)
-    if (e) throw e
-  }
+  // Adding and removing touch different rows, so they go together.
+  const results = await Promise.all([
+    add.length
+      ? slotTasks().insert(add.map((task_id) => ({ slot_id: slotId, task_id })) as never)
+      : null,
+    drop.length
+      ? slotTasks()
+          .delete()
+          .eq('slot_id' as 'id', slotId)
+          .in('task_id' as 'id', drop)
+      : null,
+  ])
+  for (const r of results) if (r?.error) throw r.error
 }
 
 /** Task ids linked to a slot (several tasks in one slot). */
@@ -211,7 +230,7 @@ export function usePlanningHistory(slotId: string | null) {
 export function useDaySlotsForDate(planDate: string) {
   return useQuery({
     queryKey: ['admin-day-slots', planDate],
-    refetchInterval: 5000,
+    refetchInterval: 30_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('planning_slots')

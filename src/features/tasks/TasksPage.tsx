@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { usePagination } from '@/lib/usePagination'
 import { Pagination } from '@/components/ui/Pagination'
 import { SortFilterTh } from '@/components/ui/SortFilterTh'
 import { useTableControls } from '@/lib/useTableControls'
-import { Check, CheckCheck, ChevronDown, ChevronRight, Eye, EyeOff, FolderOpen, History, MessageSquarePlus, Pencil, Plus, Send, Settings2, Trash2, Undo2, Users as UsersIcon, X } from 'lucide-react'
+import { Check, CheckCheck, ChevronDown, ChevronRight, Eye, EyeOff, FolderOpen, Gauge, History, MessageSquarePlus, Pencil, Plus, Send, Settings2, Trash2, Undo2, Users as UsersIcon, X } from 'lucide-react'
 import {
   useCreateStatus,
   useCreateTask,
@@ -29,11 +30,10 @@ import {
   useReworkTask,
   useOpenTaskCount,
   useEffectiveCapacity,
-  useTaskPolicy,
-  useUpdateTaskPolicy,
   type TaskRow,
 } from './hooks'
 import { availableActions, styleForStatus } from './status-ui'
+import { TaskCapacityModal } from './TaskCapacityModal'
 import { useActivePeople } from '@/lib/people'
 import { useAuth } from '@/features/auth/auth-context'
 import { useProfile } from '@/features/rbac/profile-context'
@@ -95,7 +95,10 @@ export function TasksPage() {
   const [editTask, setEditTask] = useState<TaskRow | null>(null)
   const [historyTask, setHistoryTask] = useState<TaskRow | null>(null)
   const [remarkTask, setRemarkTask] = useState<TaskRow | null>(null)
-  const [manageOpen, setManageOpen] = useState(false)
+  // Masters links open these dialogs directly (?open=statuses / ?open=capacity).
+  const [searchParams] = useSearchParams()
+  const [manageOpen, setManageOpen] = useState(() => searchParams.get('open') === 'statuses')
+  const [capacityOpen, setCapacityOpen] = useState(() => searchParams.get('open') === 'capacity')
   const [showCompleted, setShowCompleted] = useState(false)
   const [groupBy, setGroupBy] = useState<'none' | 'project'>('none')
   const [confirmDeleteTask, setConfirmDeleteTask] = useState<TaskRow | null>(null)
@@ -318,8 +321,17 @@ export function TasksPage() {
         </Td>
         <Td className="whitespace-nowrap text-xs text-slate-500">
           <div data-testid="task-created-at">Created {formatDate(t.created_at)}</div>
-          <div data-testid="task-completed-at" className={t.completed_at ? 'text-emerald-700' : ''}>
-            {t.completed_at ? `Done ${formatDate(t.completed_at)}` : 'Not completed'}
+          <div
+            data-testid="task-completed-at"
+            className={
+              t.status?.slug === 'rejected' ? 'text-red-600' : t.completed_at ? 'text-emerald-700' : ''
+            }
+          >
+            {t.status?.slug === 'rejected'
+              ? 'Rejected'
+              : t.completed_at
+                ? `Done ${formatDate(t.completed_at)}`
+                : 'Not completed'}
           </div>
         </Td>
         <Td>
@@ -414,6 +426,15 @@ export function TasksPage() {
                 onClick={() => setManageOpen(true)}
               >
                 <Settings2 className="size-4" /> Statuses
+              </Button>
+            )}
+            {canManageStatuses && (
+              <Button
+                variant="outline"
+                data-testid="task-capacity-button"
+                onClick={() => setCapacityOpen(true)}
+              >
+                <Gauge className="size-4" /> Capacity
               </Button>
             )}
             <Button data-testid="new-task-button" onClick={() => setNewOpen(true)}>
@@ -779,6 +800,7 @@ export function TasksPage() {
       {remarkTask && <RemarkModal task={remarkTask} onClose={() => setRemarkTask(null)} />}
       {historyTask && <HistoryModal task={historyTask} onClose={() => setHistoryTask(null)} />}
       {manageOpen && <StatusMasterModal onClose={() => setManageOpen(false)} />}
+      {capacityOpen && <TaskCapacityModal tasks={tasks} onClose={() => setCapacityOpen(false)} />}
       {confirmDeleteTask && (
         <ConfirmDialog
           title="Delete task"
@@ -1607,52 +1629,12 @@ function StatusMasterModal({ onClose }: { onClose: () => void }) {
   const { data: statuses = [] } = useTaskStatuses()
   const create = useCreateStatus()
   const del = useDeleteStatus()
-  const { data: policy } = useTaskPolicy()
-  const updatePolicy = useUpdateTaskPolicy()
   const toast = useToast()
   const [name, setName] = useState('')
-  const [defaultCapDraft, setDefaultCapDraft] = useState<string | null>(null)
-  const defaultCap =
-    defaultCapDraft ?? (policy?.default_task_capacity != null ? String(policy.default_task_capacity) : '')
 
   return (
-    <Modal open onClose={onClose} title="Task statuses & policy" testid="status-master-modal">
+    <Modal open onClose={onClose} title="Task statuses" testid="status-master-modal">
       <div className="space-y-4">
-        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-          <Label htmlFor="task-default-cap">Default task capacity (new users)</Label>
-          <div className="mt-1 flex items-center gap-2">
-            <Input
-              id="task-default-cap"
-              data-testid="task-default-capacity"
-              type="number"
-              min="1"
-              value={defaultCap}
-              onChange={(e) => setDefaultCapDraft(e.target.value)}
-              className="w-32"
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              data-testid="save-default-capacity"
-              loading={updatePolicy.isPending}
-              onClick={() => {
-                const n = Math.max(1, Math.round(Number(defaultCap)))
-                updatePolicy.mutate(
-                  { default_task_capacity: n },
-                  {
-                    onSuccess: () => toast.success('Default capacity saved'),
-                    onError: (err: unknown) => toast.error('Save failed', (err as Error).message),
-                  },
-                )
-              }}
-            >
-              Save
-            </Button>
-          </div>
-          <p className="mt-1 text-xs text-slate-500">
-            A user with no per-user capacity set uses this value. Edit a user to override it.
-          </p>
-        </div>
         <ul className="space-y-1">
           {statuses.map((s) => (
             <li
@@ -1968,13 +1950,17 @@ function ApprovalsSummary({ tasks, userId }: { tasks: TaskRow[]; userId: string 
 function CapacityCallout({ userId }: { userId: string }) {
   const { data: open = 0 } = useOpenTaskCount(userId)
   const { data: cap = 25 } = useEffectiveCapacity(userId)
-  if (open <= cap) return null
+  const over = open > cap
   return (
     <span
-      data-testid="capacity-callout"
-      className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-red-700"
+      data-testid={over ? 'capacity-callout' : 'capacity-chip'}
+      title="Open tasks you hold against your task capacity. Above it, planning new work is blocked."
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold',
+        over ? 'bg-red-50 text-red-700' : open === cap ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-600',
+      )}
     >
-      {open} open · capacity {cap} — close some before planning
+      My capacity: {open} / {cap} open{over ? ' — close some before planning' : ''}
     </span>
   )
 }
