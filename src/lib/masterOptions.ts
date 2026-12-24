@@ -11,6 +11,7 @@ export type ModuleMaster =
   | 'workflow_entity_types'
   | 'expense_categories'
   | 'exit_statuses'
+  | 'training_categories'
 
 export interface MasterOption {
   code: string
@@ -44,6 +45,15 @@ export const FALLBACK_EXIT_STATUSES: MasterOption[] = [
   { code: 'pending', name: 'Pending' },
   { code: 'in_clearance', name: 'In clearance' },
   { code: 'completed', name: 'Completed' },
+]
+
+export const FALLBACK_TRAINING_CATEGORIES: MasterOption[] = [
+  { code: 'induction', name: 'Induction' },
+  { code: 'technical', name: 'Technical' },
+  { code: 'soft_skills', name: 'Soft skills' },
+  { code: 'compliance', name: 'Compliance' },
+  { code: 'product', name: 'Product' },
+  { code: 'safety', name: 'Safety' },
 ]
 
 const humanize = (code: string) => code.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())

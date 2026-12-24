@@ -202,6 +202,12 @@ const KINDS: Array<SimpleMaster | LinkedMaster> = [
 
   // Training
   { kind: 'linked', module: 'Training', label: 'Training Modules', href: '/admin/training' },
+  {
+    kind: 'simple',
+    value: 'training_categories',
+    label: 'Training Categories',
+    module: 'Training',
+  },
 
   // Recruitment
   { kind: 'linked', module: 'Recruitment', label: 'Job Openings', href: '/admin/recruitment' },
