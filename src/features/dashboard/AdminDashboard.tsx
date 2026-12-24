@@ -39,7 +39,7 @@ import { useTasks } from '@/features/tasks/hooks'
 import { useTickets, isSlaBreached } from '@/features/helpdesk/hooks'
 import { useAnnouncements, useMeetings, useVisitors } from '@/features/engagement/hooks'
 import { useAppraisals } from '@/features/appraisal/hooks'
-import { usePolicies, useMyAcknowledgements } from '@/features/policy/hooks'
+import { needsAck, useMyPolicies, useMyAcknowledgements } from '@/features/policy/hooks'
 import { useActiveAssignments } from '@/features/assets/hooks'
 import { getTaskDelay } from '@/features/tasks/delay'
 import { Card, CardBody } from '@/components/ui/Card'
@@ -151,7 +151,7 @@ function useInterviewsTodayCount(today: string) {
   return data
 }
 
-function useUnackedPolicyCount(policyIds: string[], myAcks: Set<string>) {
+function useUnackedPolicyCount(policyIds: string[], myAcks: ReadonlyMap<string, string>) {
   const { data = 0 } = useQuery({
     queryKey: ['unack-count', policyIds.join('|'), myAcks.size],
     enabled: policyIds.length > 0,
@@ -203,8 +203,9 @@ export function AdminDashboard() {
   const { data: tickets = [] } = useTickets()
   const { data: announcements = [] } = useAnnouncements()
   const { data: appraisals = [] } = useAppraisals(null)
-  const { data: policies = [] } = usePolicies()
-  const { data: myAcks = [] } = useMyAcknowledgements()
+  const { data: myPolicies = [] } = useMyPolicies()
+  const policies = myPolicies.filter(needsAck)
+  const { data: myAcks } = useMyAcknowledgements()
   const { data: visitors = [] } = useVisitors()
   const { data: meetings = [] } = useMeetings()
   const { data: assetAssignments } = useActiveAssignments()
@@ -244,7 +245,10 @@ export function AdminDashboard() {
   const meetingsToday = meetings.filter((m) => (m.starts_at || '').startsWith(todayPrefix)).length
   const assetsAssigned = assetAssignments ? assetAssignments.size : 0
   const activeTrainings = 0 // Placeholder, kept simple: real breakdown lives in Training module.
-  const unackCount = useUnackedPolicyCount(policies.map((p) => p.id), (myAcks as Set<string> | undefined) ?? new Set<string>())
+  const unackCount = useUnackedPolicyCount(
+    policies.map((p) => p.id),
+    myAcks ?? new Map<string, string>(),
+  )
   const dateLabel = new Date(`${today}T00:00:00`).toLocaleDateString(undefined, {
     weekday: 'long',
     day: 'numeric',

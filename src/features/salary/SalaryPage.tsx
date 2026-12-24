@@ -21,6 +21,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Table, Tbody, Td, Th, Thead } from '@/components/ui/Table'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { ModulePolicyLink } from '@/features/policy/PolicyParts'
 
 export function SalaryPage() {
   const { user } = useAuth()
@@ -58,6 +59,7 @@ export function SalaryPage() {
           )
         }
       />
+      <ModulePolicyLink module="salary" />
 
       {components.length > 0 && (
         <Card className="mb-6" data-testid="my-salary-breakdown">

@@ -12,6 +12,7 @@ import { Card, CardBody } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { ModulePolicyLink } from '@/features/policy/PolicyParts'
 
 const STATUS_TONE: Record<string, 'slate' | 'blue' | 'green'> = {
   assigned: 'slate',
@@ -28,6 +29,7 @@ export function MyTrainingPage() {
         title="My Training"
         description="Trainings assigned to you — read the material, mark it complete, then acknowledge."
       />
+      <ModulePolicyLink module="training" />
 
       {!isLoading && trainings.length === 0 ? (
         <EmptyState title="No trainings assigned yet" testid="my-training-empty" />

@@ -31,6 +31,7 @@ import { Label } from '@/components/ui/Label'
 import { Textarea } from '@/components/ui/Textarea'
 import { Modal } from '@/components/ui/Modal'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { ModulePolicyLink } from '@/features/policy/PolicyParts'
 
 const PRIORITY_TONE: Record<string, 'red' | 'amber' | 'slate'> = {
   high: 'red',
@@ -80,6 +81,7 @@ export function PlanningPage() {
           </Badge>
         }
       />
+      <ModulePolicyLink module="planning" />
 
       {!coverage.covered && (
         <div

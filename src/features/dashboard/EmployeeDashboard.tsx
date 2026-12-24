@@ -31,7 +31,7 @@ import { usePlanningSlots } from '@/features/planning/hooks'
 import { useAnnouncements, useMeetings, useRecognitions } from '@/features/engagement/hooks'
 import { useMyAssets } from '@/features/assets/hooks'
 import { useMyTrainings } from '@/features/training/hooks'
-import { useMyAcknowledgements, usePolicies } from '@/features/policy/hooks'
+import { needsAck, useMyAcknowledgements, useMyPolicies } from '@/features/policy/hooks'
 import { useMyAppraisals } from '@/features/appraisal/hooks'
 import { useMySalaryRuns } from '@/features/salary/hooks'
 import { getTaskDelay } from '@/features/tasks/delay'
@@ -109,7 +109,10 @@ function Stat({
   )
 }
 
-function useMyPendingPolicyCount(policyIds: string[], myAcks: Set<string> | undefined) {
+function useMyPendingPolicyCount(
+  policyIds: string[],
+  myAcks: ReadonlyMap<string, string> | undefined,
+) {
   const { data = 0 } = useQuery({
     queryKey: ['my-pending-policies', policyIds.join('|'), myAcks?.size ?? 0],
     enabled: policyIds.length > 0 && !!myAcks,
@@ -162,7 +165,9 @@ export function EmployeeDashboard() {
   const { data: myAssets = [] } = useMyAssets(user?.id ?? null)
   const { data: myTrainings = [] } = useMyTrainings()
   const { data: myAcks } = useMyAcknowledgements()
-  const { data: policies = [] } = usePolicies()
+  // Policies that apply to me and ask for acknowledgement.
+  const { data: myPolicies = [] } = useMyPolicies()
+  const policies = myPolicies.filter(needsAck)
   const { data: myAppraisals = [] } = useMyAppraisals()
   const { data: mySalary = [] } = useMySalaryRuns()
 

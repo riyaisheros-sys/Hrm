@@ -33,6 +33,7 @@ import { Pagination } from '@/components/ui/Pagination'
 import { usePagination } from '@/lib/usePagination'
 import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/cn'
+import { ModulePolicyLink } from '@/features/policy/PolicyParts'
 
 // Used only until the Expense Categories master exists on the database.
 const FALLBACK_CATEGORIES: MasterOption[] = [
@@ -185,6 +186,7 @@ export function OfficeExpensesPage() {
           </div>
         }
       />
+      <ModulePolicyLink module="expenses" />
 
       <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="expense-summary">
         <SummaryCard label="Total (excl. rejected)" value={inr(total(counted))} tone="brand" />

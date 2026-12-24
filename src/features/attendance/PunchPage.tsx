@@ -43,6 +43,7 @@ import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import { useToast } from '@/components/ui/toast-context'
 import { Modal } from '@/components/ui/Modal'
+import { ModulePolicyLink } from '@/features/policy/PolicyParts'
 
 const STATUS_LABEL: Record<string, string> = Object.fromEntries(
   Object.entries(ATTENDANCE_STATUS).map(([k, v]) => [k, v.label]),
@@ -129,6 +130,7 @@ export function PunchPage() {
         title="My Attendance"
         description={`${greeting(tz)}${first ? `, ${first}` : ''} · ${WEEKDAY[new Date(`${workDate}T00:00:00Z`).getUTCDay()]}, ${formatDate(workDate)}`}
       />
+      <ModulePolicyLink module="attendance" />
 
       {locked && (
         <div

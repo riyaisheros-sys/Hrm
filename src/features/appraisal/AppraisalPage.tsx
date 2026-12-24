@@ -14,6 +14,7 @@ import { Modal } from '@/components/ui/Modal'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Label } from '@/components/ui/Label'
 import { Textarea } from '@/components/ui/Textarea'
+import { ModulePolicyLink } from '@/features/policy/PolicyParts'
 
 interface CycleInfo {
   name: string
@@ -36,6 +37,7 @@ export function AppraisalPage() {
         title="My Appraisals"
         description="Your performance reviews, feedback and recommendations."
       />
+      <ModulePolicyLink module="appraisal" />
       {!isLoading && appraisals.length === 0 ? (
         <EmptyState title="No appraisals yet" testid="appraisal-empty" />
       ) : (

@@ -1,13 +1,15 @@
 import { useRef, useState } from 'react'
-import { Download, Paperclip, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Download, Paperclip, Pencil, Plus, Power, Trash2 } from 'lucide-react'
 import {
   getPolicyAttachmentUrl,
   parseAttachments,
   useAddPolicyAttachment,
+  useAllPolicies,
   useCreatePolicy,
   useDeletePolicy,
-  usePolicies,
   usePolicyVersions,
+  useSetPolicyActive,
+  needsAck,
   usePublishVersion,
   useRemovePolicyAttachment,
   useUpdatePolicy,
@@ -25,9 +27,31 @@ import { Select } from '@/components/ui/Select'
 import { Textarea } from '@/components/ui/Textarea'
 import { cn } from '@/lib/cn'
 import { useMasterItems } from '@/features/admin/masters/hooks'
+import { useDepartments, useTeams } from '@/features/admin/hierarchy/hooks'
+import { useDesignations } from '@/features/performance/hooks'
+import { formatDate } from '@/lib/format'
+import {
+  AckStatusSection,
+  PolicySettingsFields,
+  audienceSummary,
+  defaultSettings,
+  moduleLabel,
+} from './PolicyParts'
 
 export function PolicyAdminPage() {
-  const { data: policies = [] } = usePolicies()
+  const { data: policies = [] } = useAllPolicies()
+  const setActive = useSetPolicyActive()
+  const toast = useToast()
+  const { data: departments = [] } = useDepartments()
+  const { data: teams = [] } = useTeams()
+  const { data: designations = [] } = useDesignations()
+  const names = {
+    departments: new Map(departments.map((d) => [d.id, d.name])),
+    teams: new Map(teams.map((t) => [t.id, t.name])),
+    designations: new Map(designations.map((d) => [d.id, d.name])),
+  }
+  // Settings columns arrive with the policy-management migration.
+  const supportsSettings = policies.length === 0 || 'applies_all' in policies[0]
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const selected = policies.find((p) => p.id === selectedId) ?? policies[0] ?? null
   const { data: versions = [] } = usePolicyVersions(selected?.id ?? null)
@@ -40,7 +64,7 @@ export function PolicyAdminPage() {
     <div data-testid="policy-admin-page">
       <PageHeader
         title="Policy Management"
-        description="Version-controlled policies with acknowledgement tracking."
+        description="Version-controlled policies: who they apply to, effective date, notifications and employee-wise acknowledgement."
         actions={
           <Button data-testid="new-policy-button" onClick={() => setNewOpen(true)}>
             <Plus className="size-4" /> New policy
@@ -57,12 +81,16 @@ export function PolicyAdminPage() {
                 data-testid={`policy-item-${p.category}`}
                 onClick={() => setSelectedId(p.id)}
                 className={cn(
-                  'flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm',
+                  'flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm',
                   selected?.id === p.id ? 'bg-brand-50 text-brand-800' : 'hover:bg-slate-100',
+                  !p.is_active && 'opacity-60',
                 )}
               >
                 <span className="font-medium">{p.title}</span>
-                <Badge tone="brand">v{p.current_version}</Badge>
+                <span className="flex shrink-0 gap-1">
+                  {!p.is_active && <Badge tone="slate">Off</Badge>}
+                  <Badge tone="brand">v{p.current_version}</Badge>
+                </span>
               </button>
             ))}
           </CardBody>
@@ -74,9 +102,35 @@ export function PolicyAdminPage() {
               <div className="mb-3 flex items-center justify-between">
                 <div>
                   <h2 className="text-lg font-semibold text-slate-900">{selected.title}</h2>
-                  <Badge tone="slate">{selected.category}</Badge>
+                  <div className="mt-1 flex flex-wrap gap-1.5" data-testid="policy-meta">
+                    <Badge tone="slate">{selected.category}</Badge>
+                    <Badge tone={selected.is_active ? 'green' : 'slate'}>
+                      {selected.is_active ? 'Active' : 'Deactivated'}
+                    </Badge>
+                    {supportsSettings && (
+                      <>
+                        <Badge tone="brand">Applies to: {audienceSummary(selected, names)}</Badge>
+                        {selected.effective_date && (
+                          <Badge tone="amber">
+                            Effective {formatDate(selected.effective_date)}
+                          </Badge>
+                        )}
+                        <Badge tone="slate">
+                          Acknowledgement {needsAck(selected) ? 'required' : 'optional'}
+                        </Badge>
+                        {selected.module && (
+                          <Badge tone="slate">Module: {moduleLabel(selected.module)}</Badge>
+                        )}
+                      </>
+                    )}
+                  </div>
+                  {!selected.is_active && selected.deactivated_at && (
+                    <p className="mt-1 text-xs text-slate-400">
+                      Deactivated {formatDate(selected.deactivated_at)}. Employees no longer see it.
+                    </p>
+                  )}
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                   <Button
                     size="sm"
                     variant="outline"
@@ -101,6 +155,26 @@ export function PolicyAdminPage() {
                   </Button>
                   <Button
                     size="sm"
+                    variant="outline"
+                    data-testid="toggle-policy-active"
+                    loading={setActive.isPending}
+                    onClick={() =>
+                      setActive.mutate(
+                        { id: selected.id, active: !selected.is_active },
+                        {
+                          onSuccess: () =>
+                            toast.success(
+                              selected.is_active ? 'Policy deactivated' : 'Policy activated',
+                            ),
+                          onError: (err) => toast.error('Failed', (err as Error).message),
+                        },
+                      )
+                    }
+                  >
+                    <Power className="size-4" /> {selected.is_active ? 'Deactivate' : 'Activate'}
+                  </Button>
+                  <Button
+                    size="sm"
                     variant="danger"
                     data-testid="delete-policy-button"
                     onClick={() => setConfirmDelete(selected)}
@@ -109,6 +183,15 @@ export function PolicyAdminPage() {
                   </Button>
                 </div>
               </div>
+
+              {supportsSettings && (
+                <AckStatusSection
+                  policy={selected}
+                  versionId={
+                    versions.find((v) => v.version === selected.current_version)?.id ?? null
+                  }
+                />
+              )}
 
               <AttachmentsSection policy={selected} />
 
@@ -143,9 +226,20 @@ export function PolicyAdminPage() {
         )}
       </div>
 
-      {newOpen && <NewPolicyModal onClose={() => setNewOpen(false)} />}
+      {newOpen && (
+        <NewPolicyModal
+          supportsSettings={supportsSettings}
+          onClose={() => setNewOpen(false)}
+          onCreated={(id) => setSelectedId(id)}
+        />
+      )}
       {editOpen && selected && (
-        <NewPolicyModal key={selected.id} editing={selected} onClose={() => setEditOpen(false)} />
+        <NewPolicyModal
+          key={selected.id}
+          editing={selected}
+          supportsSettings={supportsSettings}
+          onClose={() => setEditOpen(false)}
+        />
       )}
       {publishOpen && selected && (
         <PublishModal
@@ -306,13 +400,24 @@ function DeleteConfirmModal({
   )
 }
 
-function NewPolicyModal({ onClose, editing }: { onClose: () => void; editing?: Policy }) {
+function NewPolicyModal({
+  onClose,
+  editing,
+  supportsSettings,
+  onCreated,
+}: {
+  onClose: () => void
+  editing?: Policy
+  supportsSettings: boolean
+  onCreated?: (id: string) => void
+}) {
   const create = useCreatePolicy()
   const update = useUpdatePolicy()
   const { data: categoryOptions = [] } = useMasterItems('policy_categories')
   const toast = useToast()
   const [category, setCategory] = useState(editing?.category ?? 'general')
   const [title, setTitle] = useState(editing?.title ?? '')
+  const [settings, setSettings] = useState(() => defaultSettings(editing))
   const activeOptions = categoryOptions.filter((item) => item.is_active || item.name === category)
 
   return (
@@ -326,15 +431,42 @@ function NewPolicyModal({ onClose, editing }: { onClose: () => void; editing?: P
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault()
-          const done = {
-            onSuccess: () => {
-              toast.success(editing ? 'Policy saved' : 'Policy created')
-              onClose()
-            },
-            onError: (err: unknown) => toast.error('Failed', (err as Error).message),
+          if (
+            supportsSettings &&
+            !settings.applies_all &&
+            !settings.applies_department_ids.length &&
+            !settings.applies_team_ids.length &&
+            !settings.applies_designation_ids.length &&
+            !settings.applies_user_ids.length
+          ) {
+            toast.error('Who does it apply to?', 'Tick at least one item, or choose Everyone.')
+            return
           }
-          if (editing) update.mutate({ id: editing.id, category, title: title.trim() }, done)
-          else create.mutate({ category, title: title.trim() }, done)
+          const extra = supportsSettings ? { settings } : {}
+          const fail = (err: unknown) => toast.error('Failed', (err as Error).message)
+          if (editing)
+            update.mutate(
+              { id: editing.id, category, title: title.trim(), ...extra },
+              {
+                onSuccess: () => {
+                  toast.success('Policy saved')
+                  onClose()
+                },
+                onError: fail,
+              },
+            )
+          else
+            create.mutate(
+              { category, title: title.trim(), ...extra },
+              {
+                onSuccess: (id) => {
+                  toast.success('Policy created', 'Now publish its first version.')
+                  onCreated?.(id)
+                  onClose()
+                },
+                onError: fail,
+              },
+            )
         }}
       >
         <div>
@@ -365,6 +497,7 @@ function NewPolicyModal({ onClose, editing }: { onClose: () => void; editing?: P
             required
           />
         </div>
+        {supportsSettings && <PolicySettingsFields value={settings} onChange={setSettings} />}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onClose}>
             Cancel
@@ -411,8 +544,11 @@ function PublishModal({
           publish.mutate(
             { policyId, content: content.trim(), changeNote: changeNote.trim() || undefined },
             {
-              onSuccess: () => {
-                toast.success('Version published')
+              onSuccess: (r) => {
+                toast.success(
+                  'Version published',
+                  r?.notified ? `${r.notified} employee(s) notified.` : undefined,
+                )
                 onClose()
               },
               onError: (err) => toast.error('Failed', (err as Error).message),

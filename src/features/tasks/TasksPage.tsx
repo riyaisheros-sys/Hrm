@@ -80,6 +80,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { cn } from '@/lib/cn'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { getTaskDelay, type TaskDelayState } from './delay'
+import { ModulePolicyLink } from '@/features/policy/PolicyParts'
 
 // Due-date text colour reflects the state so overdue tasks pop in the list.
 const DUE_DATE_COLOUR: Record<TaskDelayState, string> = {
@@ -503,6 +504,7 @@ export function TasksPage() {
           </div>
         }
       />
+      <ModulePolicyLink module="tasks" />
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
         {canViewAll && (

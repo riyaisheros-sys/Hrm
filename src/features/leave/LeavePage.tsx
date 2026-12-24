@@ -31,6 +31,7 @@ import type { LeaveRequestRow } from './hooks'
 import { splitLeave, workingDates } from './split'
 import { EditLeaveModal } from './EditLeaveModal'
 import { formatDate } from '@/lib/format'
+import { ModulePolicyLink } from '@/features/policy/PolicyParts'
 
 const STATUS_TONE = {
   pending: 'amber',
@@ -67,6 +68,7 @@ export function LeavePage() {
           </Button>
         }
       />
+      <ModulePolicyLink module="leave" />
 
       <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-5" data-testid="leave-insights">
         {[

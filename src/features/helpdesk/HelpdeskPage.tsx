@@ -28,6 +28,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { formatDateTime } from '@/lib/format'
 import { useMasterItems } from '@/features/admin/masters/hooks'
 import { Modal } from '@/components/ui/Modal'
+import { ModulePolicyLink } from '@/features/policy/PolicyParts'
 const STATUSES: Ticket['status'][] = ['open', 'in_progress', 'resolved', 'closed']
 const STATUS_TONE = {
   open: 'amber',
@@ -73,6 +74,7 @@ export function HelpdeskPage() {
         title="Helpdesk"
         description="Raise and track support tickets with SLA monitoring."
       />
+      <ModulePolicyLink module="helpdesk" />
 
       <Card className="mb-4">
         <CardBody>
