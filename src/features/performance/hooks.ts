@@ -119,10 +119,19 @@ export function useDesignations() {
 export function useSaveDesignation() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (input: { id?: string; department_id: string; name: string }) => {
+    mutationFn: async (input: {
+      id?: string
+      department_id: string
+      name: string
+      is_active?: boolean
+    }) => {
       if (!input.name.trim()) throw new Error('Designation name is required')
       if (!input.department_id) throw new Error('Pick a department')
-      const values = { department_id: input.department_id, name: input.name.trim() }
+      const values: { department_id: string; name: string; is_active?: boolean } = {
+        department_id: input.department_id,
+        name: input.name.trim(),
+      }
+      if (input.is_active !== undefined) values.is_active = input.is_active
       const { data, error } = input.id
         ? await supabase.from('designations').update(values).eq('id', input.id).select('id')
         : await supabase.from('designations').insert(values).select('id')
@@ -140,8 +149,9 @@ export function useDeleteDesignation() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from('designations').delete().eq('id', id)
+      const { data, error } = await supabase.from('designations').delete().eq('id', id).select('id')
       if (error) throw error
+      if (!data?.length) throw new Error('Not allowed to delete designations')
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['designations'] })

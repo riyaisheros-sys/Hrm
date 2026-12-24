@@ -80,7 +80,7 @@ export function OrgStructurePage() {
               data-testid="org-edit-structure"
               className="text-brand-700 hover:bg-brand-50 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium"
             >
-              <Pencil className="size-4" /> Edit departments &amp; teams
+              <Pencil className="size-4" /> Edit departments &amp; sub-departments
             </Link>
           )
         }

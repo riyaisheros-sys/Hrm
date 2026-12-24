@@ -212,7 +212,7 @@ const adminNav: NavItem[] = [
   { to: '/admin/roles', label: 'Organization Roles', icon: Shield, testid: 'nav-roles', perm: 'roles.view' },
   {
     to: '/admin/hierarchy',
-    label: 'Departments & Teams',
+    label: 'Departments & Designations',
     icon: Network,
     testid: 'nav-hierarchy',
     perm: 'hierarchy.view',

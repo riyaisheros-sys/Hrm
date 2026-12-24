@@ -86,7 +86,7 @@ export function UsersPage() {
     { id: 'name', label: 'Name' },
     { id: 'code', label: 'Code' },
     { id: 'department', label: 'Department' },
-    { id: 'team', label: 'Team' },
+    { id: 'team', label: 'Sub-Department' },
     { id: 'manager', label: 'Manager' },
     { id: 'roles', label: 'Roles' },
     { id: 'status', label: 'Status' },
@@ -98,7 +98,7 @@ export function UsersPage() {
       <StickyHeader testid="users-sticky-header">
         <PageHeader
           title="Users"
-          description="View users, assign roles, departments, teams and reporting managers."
+          description="View users, assign roles, departments, sub-departments and reporting managers."
           actions={
             canManage && (
               <Button data-testid="add-employee-button" onClick={() => navigate('/admin/users/new')}>
@@ -552,7 +552,7 @@ function EditUserModal({
             </Select>
           </div>
           <div>
-            <Label htmlFor="user-team">Team</Label>
+            <Label htmlFor="user-team">Sub-Department</Label>
             <Select
               id="user-team"
               data-testid="user-team-select"

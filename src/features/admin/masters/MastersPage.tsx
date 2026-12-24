@@ -65,7 +65,14 @@ const KINDS: Array<SimpleMaster | LinkedMaster> = [
   },
   { kind: 'linked', module: 'People', label: 'Companies', href: '/admin/hierarchy' },
   { kind: 'linked', module: 'People', label: 'Departments', href: '/admin/hierarchy' },
-  { kind: 'linked', module: 'People', label: 'Teams', href: '/admin/hierarchy' },
+  { kind: 'linked', module: 'People', label: 'Sub-Departments', href: '/admin/hierarchy' },
+  {
+    kind: 'linked',
+    module: 'People',
+    label: 'Designations',
+    href: '/admin/hierarchy',
+    note: 'Departments, sub-departments and designations in one place',
+  },
   { kind: 'linked', module: 'People', label: 'Organization Roles & Access', href: '/admin/roles' },
   {
     kind: 'linked',

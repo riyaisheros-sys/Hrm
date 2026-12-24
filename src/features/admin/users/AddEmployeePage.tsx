@@ -343,7 +343,7 @@ export function AddEmployeePage() {
                 ))}
               </Select>
             </FormRow>
-            <FormRow label="Team" htmlFor="new-emp-team">
+            <FormRow label="Sub-Department" htmlFor="new-emp-team">
               <Select
                 id="new-emp-team"
                 data-testid="new-emp-team"

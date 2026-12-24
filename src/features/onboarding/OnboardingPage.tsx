@@ -24,7 +24,7 @@ const VARIABLE_LABELS: Record<string, string> = {
   date: 'Letter date',
   designation: 'Designation',
   department: 'Department',
-  team: 'Team',
+  team: 'Sub-department',
   salary: 'Monthly salary (₹)',
   joining_date: 'Joining date',
   reporting_manager: 'Reporting manager',
