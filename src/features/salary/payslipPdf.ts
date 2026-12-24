@@ -1,6 +1,12 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
-import { isManualRun, threeQuarterDays, type PayDetails, type SalaryComponent, type SalaryRun } from './hooks'
+import {
+  isManualRun,
+  threeQuarterDays,
+  type PayDetails,
+  type SalaryComponent,
+  type SalaryRun,
+} from './hooks'
 import { formatDate } from '@/lib/format'
 import {
   earningLines,
@@ -20,8 +26,18 @@ export const DEFAULT_BODY =
   'Pay period: {{month}}\nGross: {{gross}}\nNet: {{net}}\nEarnings: {{earnings}}\nDeductions: {{deductions}}'
 
 const MONTHS = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
 ]
 export const monthName = (periodMonth: string) => {
   const [y, m] = periodMonth.slice(0, 7).split('-').map(Number)
@@ -77,7 +93,11 @@ export async function buildPayslip(input: PayslipInput): Promise<jsPDF> {
   const b = (run.breakdown ?? {}) as Record<string, unknown>
   const cfg = payslipSettings(template?.settings, input.companyName ?? '')
   const month = monthName(String(run.period_month))
-  const accent = [1, 3, 5].map((i) => parseInt(cfg.accent.slice(i, i + 2), 16)) as [number, number, number]
+  const accent = [1, 3, 5].map((i) => parseInt(cfg.accent.slice(i, i + 2), 16)) as [
+    number,
+    number,
+    number,
+  ]
   const line: [number, number, number] = [203, 213, 225]
   const L = 14
   const R = 196
@@ -116,19 +136,26 @@ export async function buildPayslip(input: PayslipInput): Promise<jsPDF> {
     hy += 4
   }
   doc.setFontSize(8.5).setTextColor(100).text('Payslip for the month of', R, 17, { align: 'right' })
-  doc.setFont('helvetica', 'bold').setFontSize(12).setTextColor(...accent)
+  doc
+    .setFont('helvetica', 'bold')
+    .setFontSize(12)
+    .setTextColor(...accent)
   doc.text(month, R, 23, { align: 'right' })
   let y = Math.max(hy, 33)
-  doc.setDrawColor(...accent).setLineWidth(0.6).line(L, y, R, y)
+  doc
+    .setDrawColor(...accent)
+    .setLineWidth(0.6)
+    .line(L, y, R, y)
 
   // Employee summary -----------------------------------------------------------
   const value: Record<string, string | null | undefined> = {
     code: employee.code,
     designation: employee.designation,
     department: employee.department,
-    date_of_joining: (pay?.date_of_joining ?? employee.date_of_joining)
-      ? formatDate(pay?.date_of_joining ?? employee.date_of_joining)
-      : null,
+    date_of_joining:
+      (pay?.date_of_joining ?? employee.date_of_joining)
+        ? formatDate(pay?.date_of_joining ?? employee.date_of_joining)
+        : null,
     pan: pay?.pan,
     uan: pay?.uan,
     pf_no: pay?.pf_no,
@@ -141,15 +168,26 @@ export async function buildPayslip(input: PayslipInput): Promise<jsPDF> {
       : null,
     ifsc: pay?.ifsc,
   }
-  const complete = !b.countedUpTo || Number(String(b.countedUpTo).slice(8, 10)) === num(b.daysInMonth)
+  const complete =
+    !b.countedUpTo || Number(String(b.countedUpTo).slice(8, 10)) === num(b.daysInMonth)
   const lop = lopDays(b)
   const facts: Array<[string, string]> = [
     ['Employee name', employee.name],
     ...PAYSLIP_FIELDS.filter(([key]) => cfg.fields[key]).map(
       ([key, label]) => [label, value[key] || '-'] as [string, string],
     ),
-    ...(num(b.daysInMonth) ? [['Days in month', String(b.dayBasis === 'fixed_30' ? 30 : num(b.daysInMonth))] as [string, string]] : []),
-    [complete ? 'Paid days' : `Paid days (to ${formatDate(String(b.countedUpTo))})`, String(num(b.paidUnits))],
+    ...(num(b.daysInMonth)
+      ? [
+          ['Days in month', String(b.dayBasis === 'fixed_30' ? 30 : num(b.daysInMonth))] as [
+            string,
+            string,
+          ],
+        ]
+      : []),
+    [
+      complete ? 'Paid days' : `Paid days (to ${formatDate(String(b.countedUpTo))})`,
+      String(num(b.paidUnits)),
+    ],
     ...(lop === null ? [] : [['Loss of pay days', String(lop)] as [string, string]]),
   ]
   const half = Math.ceil(facts.length / 2)
@@ -164,10 +202,7 @@ export async function buildPayslip(input: PayslipInput): Promise<jsPDF> {
       2: { cellWidth: 38, textColor: 100 },
       3: { cellWidth: 53, fontStyle: 'bold' },
     },
-    body: Array.from({ length: half }, (_, i) => [
-      ...facts[i],
-      ...(facts[i + half] ?? ['', '']),
-    ]),
+    body: Array.from({ length: half }, (_, i) => [...facts[i], ...(facts[i + half] ?? ['', ''])]),
   })
 
   // Earnings beside deductions -----------------------------------------------------
@@ -197,19 +232,35 @@ export async function buildPayslip(input: PayslipInput): Promise<jsPDF> {
     startY: top,
     styles: { fontSize: 9, cellPadding: 1.9, lineColor: line, lineWidth: 0.1, textColor: 30 },
     headStyles: { fillColor: accent, textColor: 255, fontStyle: 'bold' as const },
-    footStyles: { fillColor: [241, 245, 249] as [number, number, number], textColor: 20, fontStyle: 'bold' as const },
+    footStyles: {
+      fillColor: [241, 245, 249] as [number, number, number],
+      textColor: 20,
+      fontStyle: 'bold' as const,
+    },
   }
   const right = { halign: 'right' as const }
   const pageBefore = doc.getNumberOfPages()
   autoTable(doc, {
     ...tableStyle,
     margin: { left: L, right: 91 },
-    head: [['Earnings', ...(showMonthly ? [{ content: 'Monthly (Rs.)', styles: right }] : []), { content: 'Earned (Rs.)', styles: right }]],
+    head: [
+      [
+        'Earnings',
+        ...(showMonthly ? [{ content: 'Monthly (Rs.)', styles: right }] : []),
+        { content: 'Earned (Rs.)', styles: right },
+      ],
+    ],
     body: Array.from({ length: rows }, (_, i) => {
       const e = earnings[i]
-      return [e?.label ?? ' ', ...(showMonthly ? [e?.monthly != null ? amt(e.monthly) : ''] : []), e ? amt(e.earned) : '']
+      return [
+        e?.label ?? ' ',
+        ...(showMonthly ? [e?.monthly != null ? amt(e.monthly) : ''] : []),
+        e ? amt(e.earned) : '',
+      ]
     }),
-    foot: [['Gross earnings', ...(showMonthly ? [''] : []), { content: amt(run.gross), styles: right }]],
+    foot: [
+      ['Gross earnings', ...(showMonthly ? [''] : []), { content: amt(run.gross), styles: right }],
+    ],
     columnStyles: showMonthly ? { 1: right, 2: right } : { 1: right },
   })
   const leftEnd = endOf(doc)
@@ -235,10 +286,17 @@ export async function buildPayslip(input: PayslipInput): Promise<jsPDF> {
   // Net pay ----------------------------------------------------------------------
   room(20)
   const boxH = cfg.sections.words ? 17 : 11
-  doc.setFillColor(248, 250, 252).setDrawColor(...accent).setLineWidth(0.4).rect(L, y, R - L, boxH, 'FD')
+  doc
+    .setFillColor(248, 250, 252)
+    .setDrawColor(...accent)
+    .setLineWidth(0.4)
+    .rect(L, y, R - L, boxH, 'FD')
   doc.setFont('helvetica', 'bold').setFontSize(11).setTextColor(15, 23, 42)
   doc.text('Net pay (gross earnings - total deductions)', L + 4, y + 7)
-  doc.setFontSize(13).setTextColor(...accent).text(`Rs. ${amt(run.net)}`, R - 4, y + 7, { align: 'right' })
+  doc
+    .setFontSize(13)
+    .setTextColor(...accent)
+    .text(`Rs. ${amt(run.net)}`, R - 4, y + 7, { align: 'right' })
   if (cfg.sections.words) {
     doc.setFont('helvetica', 'italic').setFontSize(9).setTextColor(80)
     doc.text(rupeesInWords(num(run.net)), L + 4, y + 13)
@@ -260,7 +318,14 @@ export async function buildPayslip(input: PayslipInput): Promise<jsPDF> {
       startY: y,
       margin: { left: L, right: 14 },
       theme: 'grid',
-      styles: { fontSize: 8.5, cellPadding: 1.6, halign: 'center', lineColor: line, lineWidth: 0.1, textColor: 30 },
+      styles: {
+        fontSize: 8.5,
+        cellPadding: 1.6,
+        halign: 'center',
+        lineColor: line,
+        lineWidth: 0.1,
+        textColor: 30,
+      },
       headStyles: { fillColor: [241, 245, 249], textColor: 90, fontStyle: 'normal' },
       head: [cells.map(([k]) => k)],
       body: [cells.map(([, v]) => v)],
@@ -285,31 +350,75 @@ export async function buildPayslip(input: PayslipInput): Promise<jsPDF> {
         .replaceAll('{{month}}', month)
         .replaceAll('{{gross}}', `Rs. ${amt(run.gross)}`)
         .replaceAll('{{net}}', `Rs. ${amt(run.net)}`)
-        .replaceAll('{{earnings}}', earnings.map((e) => `${e.label} Rs. ${amt(e.earned)}`).join(', '))
-        .replaceAll('{{deductions}}', deductions.map(([k, v]) => `${k} Rs. ${amt(v)}`).join(', ') || 'none'),
+        .replaceAll(
+          '{{earnings}}',
+          earnings.map((e) => `${e.label} Rs. ${amt(e.earned)}`).join(', '),
+        )
+        .replaceAll(
+          '{{deductions}}',
+          deductions.map(([k, v]) => `${k} Rs. ${amt(v)}`).join(', ') || 'none',
+        ),
     )
   }
   if (cfg.sections.calculation && num(b.version) >= 2 && !isManualRun(run)) {
     const days =
-      b.dayBasis === 'working_days' ? 'working days' : b.dayBasis === 'fixed_30' ? 'days (fixed)' : 'days in the month'
+      b.dayBasis === 'working_days'
+        ? 'working days'
+        : b.dayBasis === 'fixed_30'
+          ? 'days (fixed)'
+          : 'days in the month'
     paragraph(
       `Base pay = monthly salary Rs. ${amt(b.monthlyCtc)} / ${num(b.divisor)} ${days} x ${num(b.paidUnits)} paid days = Rs. ${amt(run.base_earned)}.`,
     )
   }
   if (cfg.sections.signature) {
-    room(26)
-    y += 16
+    const hasArt = !!(cfg.signature_image || cfg.seal_image)
+    room(hasArt ? 46 : 26)
+    y += hasArt ? 30 : 16
+    // Company seal to the left of the signature, both sitting on the line.
+    const place = (img: string, right: number, maxW: number, maxH: number) => {
+      try {
+        const p = doc.getImageProperties(img)
+        const k = Math.min(maxW / p.width, maxH / p.height)
+        const w = p.width * k
+        const h = p.height * k
+        doc.addImage(img, right - w, y - h - 1, w, h)
+      } catch {
+        // not an image the PDF can hold: leave it out
+      }
+    }
+    if (cfg.seal_image) place(cfg.seal_image, 140, 28, 28)
+    if (cfg.signature_image) place(cfg.signature_image, R, 50, 20)
     doc.setDrawColor(150).setLineWidth(0.2).line(150, y, R, y)
-    doc.setFontSize(8.5).setTextColor(90).text('Authorised signatory', R, y + 5, { align: 'right' })
+    doc.setFontSize(8.5).setTextColor(90)
+    let ly = y + 5
+    if (cfg.signatory_name) {
+      doc
+        .setFont('helvetica', 'bold')
+        .setTextColor(40)
+        .text(cfg.signatory_name, R, ly, { align: 'right' })
+      doc.setFont('helvetica', 'normal').setTextColor(90)
+      ly += 4.5
+    }
+    doc.text(cfg.signatory_title || 'Authorised signatory', R, ly, { align: 'right' })
+    if (cfg.signature_image) {
+      doc
+        .setFontSize(7)
+        .setTextColor(130)
+        .text('Digitally signed', R, ly + 4, { align: 'right' })
+    }
   }
 
   const pages = doc.getNumberOfPages()
   for (let p = 1; p <= pages; p++) {
     doc.setPage(p)
     doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(130)
-    if (template?.footer) doc.text(doc.splitTextToSize(template.footer, 170) as string[], 105, 281, { align: 'center' })
+    if (template?.footer)
+      doc.text(doc.splitTextToSize(template.footer, 170) as string[], 105, 281, { align: 'center' })
     if (!cfg.sections.signature)
-      doc.text('This is a system-generated payslip and does not require a signature.', 105, 290, { align: 'center' })
+      doc.text('This is a system-generated payslip and does not require a signature.', 105, 290, {
+        align: 'center',
+      })
   }
   return doc
 }

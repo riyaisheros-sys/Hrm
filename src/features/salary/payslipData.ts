@@ -7,6 +7,11 @@ export interface PayslipSettings {
   company_name: string
   company_address: string
   accent: string
+  /** Digital signature and company seal (PNG data URLs), shown with the signature block. */
+  signature_image: string
+  seal_image: string
+  signatory_name: string
+  signatory_title: string
   fields: Record<PayslipField, boolean>
   sections: Record<PayslipSection, boolean>
 }
@@ -32,16 +37,22 @@ export const PAYSLIP_SECTIONS = [
   ['words', 'Net pay in words'],
   ['calculation', 'How it was calculated'],
   ['mask_account', 'Show only the last 4 digits of the bank account'],
-  ['signature', 'Signature line'],
+  ['signature', 'Signature block (signature, seal and signatory)'],
 ] as const
 export type PayslipSection = (typeof PAYSLIP_SECTIONS)[number][0]
 
 const OFF_BY_DEFAULT = new Set<string>(['pf_no', 'esi_no', 'ifsc', 'calculation', 'signature'])
 
+const isImageData = (v: unknown): v is string =>
+  typeof v === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(v)
+
 /** Saved settings with every missing value filled in. */
 export function payslipSettings(raw: unknown, companyName = ''): PayslipSettings {
   const s = (raw && typeof raw === 'object' ? raw : {}) as Partial<PayslipSettings>
-  const pick = <K extends string>(list: ReadonlyArray<readonly [K, string]>, saved?: Partial<Record<K, boolean>>) =>
+  const pick = <K extends string>(
+    list: ReadonlyArray<readonly [K, string]>,
+    saved?: Partial<Record<K, boolean>>,
+  ) =>
     Object.fromEntries(
       list.map(([key]) => [key, saved?.[key] ?? !OFF_BY_DEFAULT.has(key)]),
     ) as Record<K, boolean>
@@ -49,6 +60,10 @@ export function payslipSettings(raw: unknown, companyName = ''): PayslipSettings
     company_name: s.company_name || companyName,
     company_address: s.company_address ?? '',
     accent: /^#[0-9a-f]{6}$/i.test(s.accent ?? '') ? s.accent! : '#1e3a8a',
+    signature_image: isImageData(s.signature_image) ? s.signature_image! : '',
+    seal_image: isImageData(s.seal_image) ? s.seal_image! : '',
+    signatory_name: s.signatory_name ?? '',
+    signatory_title: s.signatory_title ?? '',
     fields: pick(PAYSLIP_FIELDS, s.fields),
     sections: pick(PAYSLIP_SECTIONS, s.sections),
   }
@@ -113,8 +128,26 @@ export function lopDays(breakdown: Record<string, unknown>): number | null {
 }
 
 const ONES = [
-  '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven',
-  'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen',
+  '',
+  'One',
+  'Two',
+  'Three',
+  'Four',
+  'Five',
+  'Six',
+  'Seven',
+  'Eight',
+  'Nine',
+  'Ten',
+  'Eleven',
+  'Twelve',
+  'Thirteen',
+  'Fourteen',
+  'Fifteen',
+  'Sixteen',
+  'Seventeen',
+  'Eighteen',
+  'Nineteen',
 ]
 const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety']
 const below100 = (n: number): string =>
@@ -125,7 +158,8 @@ export function rupeesInWords(amount: number): string {
   const n = Math.abs(Math.round(amount))
   if (n === 0) return 'Rupees Zero Only'
   const say = (v: number): string => {
-    if (v >= 10_000_000) return `${say(Math.floor(v / 10_000_000))} Crore ${say(v % 10_000_000)}`.trim()
+    if (v >= 10_000_000)
+      return `${say(Math.floor(v / 10_000_000))} Crore ${say(v % 10_000_000)}`.trim()
     if (v >= 100_000) return `${below100(Math.floor(v / 100_000))} Lakh ${say(v % 100_000)}`.trim()
     if (v >= 1000) return `${below100(Math.floor(v / 1000))} Thousand ${say(v % 1000)}`.trim()
     if (v >= 100) return `${ONES[Math.floor(v / 100)]} Hundred ${say(v % 100)}`.trim()

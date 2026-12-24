@@ -82,6 +82,7 @@ const KINDS: Array<SimpleMaster | LinkedMaster> = [
     note: 'Which pages employees see in the side panel',
   },
   { kind: 'linked', module: 'People', label: 'Lifecycle', href: '/admin/lifecycle' },
+  { kind: 'simple', value: 'exit_statuses', label: 'Exit Statuses', module: 'People' },
 
   // Tasks
   { kind: 'simple', value: 'task_categories', label: 'Task Groups', module: 'Tasks' },
@@ -210,9 +211,19 @@ const KINDS: Array<SimpleMaster | LinkedMaster> = [
   },
 
   // Engagement
-  { kind: 'simple', value: 'recognition_awards', label: 'Recognition Awards', module: 'Engagement' },
+  {
+    kind: 'simple',
+    value: 'recognition_awards',
+    label: 'Recognition Awards',
+    module: 'Engagement',
+  },
   { kind: 'linked', module: 'Engagement', label: 'Recognition', href: '/recognition' },
-  { kind: 'simple', value: 'visit_purposes', label: 'Visit / Meeting Purposes', module: 'Engagement' },
+  {
+    kind: 'simple',
+    value: 'visit_purposes',
+    label: 'Visit / Meeting Purposes',
+    module: 'Engagement',
+  },
   { kind: 'linked', module: 'Engagement', label: 'Visitors & Meetings', href: '/admin/visitors' },
   {
     kind: 'simple',

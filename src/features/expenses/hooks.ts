@@ -17,10 +17,15 @@ export interface OfficeExpense {
   bill_path: string | null
   bill_name: string | null
   status: ExpenseStatus
+  /** Remarks of the person who entered the expense. */
   remarks: string | null
+  approver_remarks?: string | null
+  payment_remarks?: string | null
   submitted_by: string | null
   decided_by: string | null
   decided_at: string | null
+  paid_by?: string | null
+  paid_at?: string | null
   created_at: string
 }
 
@@ -102,8 +107,13 @@ export function useSaveExpense() {
         values.bill_name = null
       }
       const { data, error } = input.id
-        ? await table().update(values as never).eq('id', input.id).select('id')
-        : await table().insert(values as never).select('id')
+        ? await table()
+            .update(values as never)
+            .eq('id', input.id)
+            .select('id')
+        : await table()
+            .insert(values as never)
+            .select('id')
       if (error || !data?.length) {
         if (uploaded) await supabase.storage.from('documents').remove([uploaded])
         if (error) throw error
@@ -124,8 +134,14 @@ export function useSetExpenseStatus() {
   return useMutation({
     mutationFn: async (input: { id: string; status: ExpenseStatus; remarks?: string }) => {
       const values: Record<string, unknown> = { status: input.status }
-      if (input.remarks !== undefined) values.remarks = input.remarks.trim() || null
-      const { data, error } = await table().update(values as never).eq('id', input.id).select('id')
+      // Approver and payer each keep their own remark; the employee's stays as entered.
+      if (input.remarks !== undefined)
+        values[input.status === 'paid' ? 'payment_remarks' : 'approver_remarks'] =
+          input.remarks.trim() || null
+      const { data, error } = await table()
+        .update(values as never)
+        .eq('id', input.id)
+        .select('id')
       if (error) throw error
       if (!data?.length) throw new Error('Not allowed to change this expense')
     },

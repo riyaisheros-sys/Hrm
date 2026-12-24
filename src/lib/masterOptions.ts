@@ -10,6 +10,7 @@ export type ModuleMaster =
   | 'asset_types'
   | 'workflow_entity_types'
   | 'expense_categories'
+  | 'exit_statuses'
 
 export interface MasterOption {
   code: string
@@ -39,8 +40,13 @@ export const FALLBACK_VISIT_PURPOSES: MasterOption[] = [
   { code: 'other', name: 'Other' },
 ]
 
-const humanize = (code: string) =>
-  code.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
+export const FALLBACK_EXIT_STATUSES: MasterOption[] = [
+  { code: 'pending', name: 'Pending' },
+  { code: 'in_clearance', name: 'In clearance' },
+  { code: 'completed', name: 'Completed' },
+]
+
+const humanize = (code: string) => code.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
 
 const table = (name: ModuleMaster) => supabase.from(name as 'task_categories')
 

@@ -21,6 +21,7 @@ import { TemplateModal } from '@/features/onboarding/TemplateModal'
 import { TemplateRowActions } from '@/features/onboarding/TemplateRowActions'
 import { useUsers } from '@/features/admin/users/hooks'
 import { useToast } from '@/components/ui/toast-context'
+import { FALLBACK_EXIT_STATUSES, useMasterOptions, type MasterOption } from '@/lib/masterOptions'
 import { generateLetterPdf } from '@/lib/pdfLetter'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Card, CardBody } from '@/components/ui/Card'
@@ -55,6 +56,7 @@ export function LifecyclePage() {
   const startExit = useStartExit()
   const clearItem = useClearItem()
   const updateExit = useUpdateResignation()
+  const exitStatuses = useMasterOptions('exit_statuses', FALLBACK_EXIT_STATUSES)
   const withdrawExit = useWithdrawExit()
   const undoClear = useUndoClearance()
   const [editExit, setEditExit] = useState(false)
@@ -274,7 +276,7 @@ export function LifecyclePage() {
                   <p className="text-sm text-slate-600">
                     Last working day: <strong>{resignation.last_working_date}</strong> ·{' '}
                     <Badge tone={resignation.status === 'completed' ? 'green' : 'amber'}>
-                      {resignation.status.replace('_', ' ')}
+                      {exitStatuses.labelOf(resignation.status)}
                     </Badge>
                     {resignation.reason && (
                       <span className="block text-xs text-slate-500">
@@ -450,6 +452,8 @@ export function LifecyclePage() {
       {editExit && resignation && (
         <EditExitModal
           resignation={resignation}
+          statuses={exitStatuses.options}
+          labelOf={exitStatuses.labelOf}
           saving={updateExit.isPending}
           onClose={() => setEditExit(false)}
           onSave={(values) =>
@@ -560,24 +564,26 @@ export function LifecyclePage() {
 
 function EditExitModal({
   resignation,
+  statuses,
+  labelOf,
   saving,
   onClose,
   onSave,
 }: {
   resignation: { last_working_date: string; reason: string | null; status: string }
+  statuses: MasterOption[]
+  labelOf: (code: string) => string
   saving: boolean
   onClose: () => void
-  onSave: (values: {
-    lastWorkingDate: string
-    reason: string
-    status: 'pending' | 'in_clearance' | 'completed'
-  }) => void
+  onSave: (values: { lastWorkingDate: string; reason: string; status: string }) => void
 }) {
   const [date, setDate] = useState(resignation.last_working_date)
   const [reason, setReason] = useState(resignation.reason ?? '')
-  const [status, setStatus] = useState(
-    resignation.status as 'pending' | 'in_clearance' | 'completed',
-  )
+  const [status, setStatus] = useState(resignation.status)
+  // A status turned off in the master still shows for the exit that has it.
+  const choices = statuses.some((s) => s.code === resignation.status)
+    ? statuses
+    : [...statuses, { code: resignation.status, name: labelOf(resignation.status) }]
   return (
     <Modal open onClose={onClose} title="Edit exit" testid="edit-exit-modal">
       <form
@@ -604,12 +610,17 @@ function EditExitModal({
             id="exit-edit-status"
             data-testid="edit-exit-status"
             value={status}
-            onChange={(e) => setStatus(e.target.value as typeof status)}
+            onChange={(e) => setStatus(e.target.value)}
           >
-            <option value="pending">Pending</option>
-            <option value="in_clearance">In clearance</option>
-            <option value="completed">Completed</option>
+            {choices.map((s) => (
+              <option key={s.code} value={s.code}>
+                {s.name}
+              </option>
+            ))}
           </Select>
+          <p className="mt-1 text-xs text-slate-500">
+            Statuses are managed in Centralized Masters → Exit Statuses.
+          </p>
         </div>
         <div>
           <Label htmlFor="exit-edit-reason">Reason</Label>

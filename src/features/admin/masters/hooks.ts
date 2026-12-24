@@ -14,6 +14,7 @@ export type MasterKind =
   | 'asset_types'
   | 'workflow_entity_types'
   | 'expense_categories'
+  | 'exit_statuses'
 
 /** Masters whose rows also carry a stable `code` (what modules store). */
 const CODED: MasterKind[] = [
@@ -24,6 +25,7 @@ const CODED: MasterKind[] = [
   'asset_types',
   'workflow_entity_types',
   'expense_categories',
+  'exit_statuses',
 ]
 
 // Every master shares one row shape (id, name, code?, is_active, sort_order).

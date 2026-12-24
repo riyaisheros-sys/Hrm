@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Check, MessageSquarePlus, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Archive, Check, MessageSquarePlus, Pencil, Plus, Trash2, X } from 'lucide-react'
 import {
   DURATION_LABEL,
   type LeaveDuration,
@@ -32,6 +32,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Pagination } from '@/components/ui/Pagination'
 import { usePagination } from '@/lib/usePagination'
+import { formatDate } from '@/lib/format'
 import { SortFilterTh } from '@/components/ui/SortFilterTh'
 import { useTableControls } from '@/lib/useTableControls'
 import { LeaveDecisionModal } from './LeaveDecisionModal'
@@ -44,7 +45,15 @@ const STATUS_TONE = {
   cancelled: 'slate',
 } as const
 
-function Stat({ label, value, tone = 'text-slate-900' }: { label: string; value: number | string; tone?: string }) {
+function Stat({
+  label,
+  value,
+  tone = 'text-slate-900',
+}: {
+  label: string
+  value: number | string
+  tone?: string
+}) {
   return (
     <Card>
       <CardBody>
@@ -71,7 +80,9 @@ export function LeaveApprovalsPage() {
     request: LeaveRequestRow
     decision: 'approved' | 'rejected'
   } | null>(null)
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected' | 'cancelled'>('all')
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | 'pending' | 'approved' | 'rejected' | 'cancelled'
+  >('all')
 
   const today = todayInTz('Asia/Kolkata')
   const approved = all.filter((r) => r.status === 'approved')
@@ -98,7 +109,10 @@ export function LeaveApprovalsPage() {
     <div data-testid="leave-approvals-page">
       <PageHeader title="Leave Approvals" description="Review and decide pending leave requests." />
 
-      <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-5" data-testid="leave-admin-insights">
+      <div
+        className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
+        data-testid="leave-admin-insights"
+      >
         <Stat label="Pending" value={pending.length} tone="text-amber-600" />
         <Stat label="Approved" value={approved.length} tone="text-emerald-600" />
         <Stat label="Rejected" value={rejected.length} tone="text-red-600" />
@@ -112,19 +126,33 @@ export function LeaveApprovalsPage() {
         <Table data-testid="approvals-table">
           <Thead>
             <tr>
-              <SortFilterTh controls={pendingControls} k="employee">Employee</SortFilterTh>
-              <SortFilterTh controls={pendingControls} k="type">Type</SortFilterTh>
-              <SortFilterTh controls={pendingControls} k="from">From</SortFilterTh>
-              <SortFilterTh controls={pendingControls} k="to">To</SortFilterTh>
-              <SortFilterTh controls={pendingControls} k="duration">Duration</SortFilterTh>
-              <SortFilterTh controls={pendingControls} k="days" filterable={false}>Days</SortFilterTh>
+              <SortFilterTh controls={pendingControls} k="employee">
+                Employee
+              </SortFilterTh>
+              <SortFilterTh controls={pendingControls} k="type">
+                Type
+              </SortFilterTh>
+              <SortFilterTh controls={pendingControls} k="from">
+                From
+              </SortFilterTh>
+              <SortFilterTh controls={pendingControls} k="to">
+                To
+              </SortFilterTh>
+              <SortFilterTh controls={pendingControls} k="duration">
+                Duration
+              </SortFilterTh>
+              <SortFilterTh controls={pendingControls} k="days" filterable={false}>
+                Days
+              </SortFilterTh>
               <Th className="text-right">Decision</Th>
             </tr>
           </Thead>
           <Tbody>
             {pendingPage.pagedItems.map((r) => (
               <tr key={r.id} data-testid={`approval-row-${r.requester?.email}`}>
-                <Td className="font-medium text-slate-900">{r.requester?.full_name || r.requester?.email}</Td>
+                <Td className="font-medium text-slate-900">
+                  {r.requester?.full_name || r.requester?.email}
+                </Td>
                 <Td>{r.leave_type?.name}</Td>
                 <Td>{r.start_date}</Td>
                 <Td>{r.end_date}</Td>
@@ -197,13 +225,27 @@ export function LeaveApprovalsPage() {
           <Table data-testid="all-leave-table">
             <Thead>
               <tr>
-                <SortFilterTh controls={allControls} k="employee">Employee</SortFilterTh>
-                <SortFilterTh controls={allControls} k="type">Type</SortFilterTh>
-                <SortFilterTh controls={allControls} k="from">From</SortFilterTh>
-                <SortFilterTh controls={allControls} k="to">To</SortFilterTh>
-                <SortFilterTh controls={allControls} k="duration">Duration</SortFilterTh>
-                <SortFilterTh controls={allControls} k="days" filterable={false}>Days</SortFilterTh>
-                <SortFilterTh controls={allControls} k="status">Status</SortFilterTh>
+                <SortFilterTh controls={allControls} k="employee">
+                  Employee
+                </SortFilterTh>
+                <SortFilterTh controls={allControls} k="type">
+                  Type
+                </SortFilterTh>
+                <SortFilterTh controls={allControls} k="from">
+                  From
+                </SortFilterTh>
+                <SortFilterTh controls={allControls} k="to">
+                  To
+                </SortFilterTh>
+                <SortFilterTh controls={allControls} k="duration">
+                  Duration
+                </SortFilterTh>
+                <SortFilterTh controls={allControls} k="days" filterable={false}>
+                  Days
+                </SortFilterTh>
+                <SortFilterTh controls={allControls} k="status">
+                  Status
+                </SortFilterTh>
                 <Th>Admin remark</Th>
                 <Th className="w-px" />
               </tr>
@@ -211,14 +253,20 @@ export function LeaveApprovalsPage() {
             <Tbody>
               {allPage.pagedItems.map((r) => (
                 <tr key={r.id} data-testid={`all-leave-row-${r.requester?.email}`}>
-                  <Td className="font-medium text-slate-900">{r.requester?.full_name || r.requester?.email}</Td>
+                  <Td className="font-medium text-slate-900">
+                    {r.requester?.full_name || r.requester?.email}
+                  </Td>
                   <Td>{r.leave_type?.name}</Td>
                   <Td>{r.start_date}</Td>
                   <Td>{r.end_date}</Td>
-                  <Td>{DURATION_LABEL[(r.duration as LeaveDuration) ?? 'full_day'] ?? 'Full day'}</Td>
+                  <Td>
+                    {DURATION_LABEL[(r.duration as LeaveDuration) ?? 'full_day'] ?? 'Full day'}
+                  </Td>
                   <Td>{r.days}</Td>
                   <Td>
-                    <Badge tone={STATUS_TONE[r.status as keyof typeof STATUS_TONE]}>{r.status}</Badge>
+                    <Badge tone={STATUS_TONE[r.status as keyof typeof STATUS_TONE]}>
+                      {r.status}
+                    </Badge>
                   </Td>
                   <Td className="max-w-xs text-xs text-slate-500" data-testid="all-leave-remark">
                     {r.admin_remarks || <span className="text-slate-300">—</span>}
@@ -230,7 +278,7 @@ export function LeaveApprovalsPage() {
                           type="button"
                           data-testid={`edit-leave-${r.id}`}
                           aria-label={`Edit leave request for ${r.requester?.full_name}`}
-                          className="rounded-md p-1 text-slate-400 hover:text-brand-600"
+                          className="hover:text-brand-600 rounded-md p-1 text-slate-400"
                           onClick={() => setEditReq(r)}
                         >
                           <Pencil className="size-4" />
@@ -239,7 +287,7 @@ export function LeaveApprovalsPage() {
                       <button
                         data-testid={`remark-leave-${r.requester?.email}`}
                         aria-label={`Add remark for ${r.requester?.full_name}`}
-                        className="rounded-md p-1 text-slate-400 hover:text-brand-600"
+                        className="hover:text-brand-600 rounded-md p-1 text-slate-400"
                         onClick={() => setRemarkReq(r)}
                       >
                         <MessageSquarePlus className="size-4" />
@@ -358,10 +406,74 @@ function HolidaySection() {
   const [date, setDate] = useState('')
   const [editing, setEditing] = useState<Holiday | null>(null)
   const [deleting, setDeleting] = useState<Holiday | null>(null)
+  // Year-wise calendar (client, 17 Dec): one year at a time; past years are
+  // archived (hidden from the year list until "Show archived years").
+  const thisYear = Number(todayInTz().slice(0, 4))
+  const [year, setYear] = useState(thisYear)
+  const [showArchived, setShowArchived] = useState(false)
+  const countByYear = useMemo(() => {
+    const map = new Map<number, number>()
+    for (const h of holidays) {
+      const y = Number(h.holiday_date.slice(0, 4))
+      map.set(y, (map.get(y) ?? 0) + 1)
+    }
+    return map
+  }, [holidays])
+  const archivedYears = [...countByYear.keys()].filter((y) => y < thisYear).sort((a, b) => a - b)
+  const years = [
+    ...new Set([thisYear, thisYear + 1, ...[...countByYear.keys()].filter((y) => y >= thisYear)]),
+  ].sort((a, b) => a - b)
+  const shownYears = showArchived ? [...archivedYears, ...years] : years
+  const yearRows = holidays.filter((h) => h.holiday_date.startsWith(`${year}-`))
+  const archived = year < thisYear
 
   return (
     <section className="mt-10" data-testid="holidays-section">
-      <h2 className="mb-3 text-lg font-semibold text-slate-900">Holiday calendar</h2>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold text-slate-900">Holiday calendar</h2>
+        {archivedYears.length > 0 && (
+          <label className="inline-flex items-center gap-2 text-xs text-slate-600">
+            <input
+              type="checkbox"
+              data-testid="holidays-show-archived"
+              checked={showArchived}
+              onChange={(e) => {
+                setShowArchived(e.target.checked)
+                if (!e.target.checked && year < thisYear) setYear(thisYear)
+              }}
+            />
+            Show archived years ({archivedYears.length})
+          </label>
+        )}
+      </div>
+      <div className="mb-3 flex flex-wrap gap-1.5" data-testid="holiday-years">
+        {shownYears.map((y) => (
+          <button
+            key={y}
+            type="button"
+            data-testid={`holiday-year-${y}`}
+            onClick={() => setYear(y)}
+            className={
+              y === year
+                ? 'bg-brand-600 rounded-full px-3 py-1 text-xs font-semibold text-white'
+                : 'rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-600 hover:border-slate-300'
+            }
+          >
+            {y < thisYear && <Archive className="mr-1 inline size-3" />}
+            {y}
+            <span className="ml-1 opacity-70">({countByYear.get(y) ?? 0})</span>
+          </button>
+        ))}
+      </div>
+      {archived && (
+        <p
+          className="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500"
+          data-testid="holiday-archived-note"
+        >
+          {year} is archived (a past year). Its holidays stay on record for attendance and leave of
+          that year.
+        </p>
+      )}
       <form
         className="mb-4 flex flex-wrap items-end gap-2"
         onSubmit={(e) => {
@@ -373,14 +485,29 @@ function HolidaySection() {
                 toast.success('Holiday added')
                 setName('')
                 setDate('')
+                setYear(Number(date.slice(0, 4)))
               },
               onError: (err) => toast.error('Could not add', (err as Error).message),
             },
           )
         }}
       >
-        <Input data-testid="holiday-name" placeholder="Holiday name" value={name} onChange={(e) => setName(e.target.value)} required className="w-48" />
-        <Input data-testid="holiday-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required className="w-44" />
+        <Input
+          data-testid="holiday-name"
+          placeholder="Holiday name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          required
+          className="w-48"
+        />
+        <Input
+          data-testid="holiday-date"
+          type="date"
+          value={date}
+          onChange={(e) => setDate(e.target.value)}
+          required
+          className="w-44"
+        />
         <Button type="submit" data-testid="add-holiday" loading={create.isPending}>
           <Plus className="size-4" /> Add
         </Button>
@@ -394,9 +521,23 @@ function HolidaySection() {
           </tr>
         </Thead>
         <Tbody>
-          {holidays.map((h) => (
+          {yearRows.length === 0 && (
+            <tr>
+              <Td colSpan={3} className="text-center text-sm text-slate-400">
+                No holidays in {year} yet.
+              </Td>
+            </tr>
+          )}
+          {yearRows.map((h) => (
             <tr key={h.id} data-testid="holiday-row">
-              <Td>{h.holiday_date}</Td>
+              <Td className="whitespace-nowrap">
+                {formatDate(h.holiday_date)}
+                <span className="ml-1 text-xs text-slate-400">
+                  {new Date(`${h.holiday_date}T00:00:00`).toLocaleDateString('en-IN', {
+                    weekday: 'short',
+                  })}
+                </span>
+              </Td>
               <Td className="font-medium text-slate-900">{h.name}</Td>
               <Td>
                 <div className="flex gap-1">

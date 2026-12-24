@@ -26,6 +26,7 @@ import { Textarea } from '@/components/ui/Textarea'
 import { Modal } from '@/components/ui/Modal'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { FileInput } from '@/components/ui/FileInput'
+import { CameraCaptureButton } from '@/components/ui/CameraCapture'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Table, Tbody, Td, Th, Thead } from '@/components/ui/Table'
 import { Pagination } from '@/components/ui/Pagination'
@@ -52,7 +53,8 @@ const STATUS: Record<ExpenseStatus, { label: string; tone: 'amber' | 'green' | '
 // Bills often have paise; show them only when there are some.
 const inr = (n: number) =>
   `₹${n.toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`
-const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
+const today = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
 const monthStart = () => `${today().slice(0, 7)}-01`
 
 /** Office expenses with bills (client, 26 Nov). */
@@ -79,7 +81,10 @@ export function OfficeExpensesPage() {
   }
   const [editing, setEditing] = useState<OfficeExpense | 'new' | null>(null)
   const [deleting, setDeleting] = useState<OfficeExpense | null>(null)
-  const [rejecting, setRejecting] = useState<OfficeExpense | null>(null)
+  const [deciding, setDeciding] = useState<{
+    expense: OfficeExpense
+    next: 'approved' | 'rejected' | 'paid'
+  } | null>(null)
   const remove = useDeleteExpense()
   const setExpenseStatus = useSetExpenseStatus()
   const toast = useToast()
@@ -113,7 +118,7 @@ export function OfficeExpensesPage() {
       {
         onSuccess: () => {
           toast.success(`Marked ${STATUS[next].label.toLowerCase()}`)
-          setRejecting(null)
+          setDeciding(null)
         },
         onError: (err) => toast.error('Could not update', (err as Error).message),
       },
@@ -148,7 +153,9 @@ export function OfficeExpensesPage() {
                     { key: 'status', label: 'Status' },
                     { key: 'bill', label: 'Bill' },
                     { key: 'by', label: 'Entered by' },
-                    { key: 'remarks', label: 'Remarks' },
+                    { key: 'remarks', label: 'Employee remarks' },
+                    { key: 'approver', label: 'Approver remarks' },
+                    { key: 'payment', label: 'Payment remarks' },
                   ],
                   rows.map((e) => ({
                     date: formatDate(e.expense_date),
@@ -162,6 +169,8 @@ export function OfficeExpensesPage() {
                     bill: e.bill_name ? 'Attached' : 'No bill',
                     by: nameOf(e.submitted_by),
                     remarks: e.remarks ?? '',
+                    approver: e.approver_remarks ?? '',
+                    payment: e.payment_remarks ?? '',
                   })),
                 )
               }
@@ -209,19 +218,39 @@ export function OfficeExpensesPage() {
           <Label htmlFor="exp-from" className="text-xs text-slate-500">
             From
           </Label>
-          <Input id="exp-from" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className="h-9" />
+          <Input
+            id="exp-from"
+            type="date"
+            value={from}
+            max={to}
+            onChange={(e) => setFrom(e.target.value)}
+            className="h-9"
+          />
         </div>
         <div>
           <Label htmlFor="exp-to" className="text-xs text-slate-500">
             To
           </Label>
-          <Input id="exp-to" type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} className="h-9" />
+          <Input
+            id="exp-to"
+            type="date"
+            value={to}
+            min={from}
+            onChange={(e) => setTo(e.target.value)}
+            className="h-9"
+          />
         </div>
         <div>
           <Label htmlFor="exp-cat" className="text-xs text-slate-500">
             Category
           </Label>
-          <Select id="exp-cat" data-testid="expense-category-filter" value={category} onChange={(e) => setCategory(e.target.value)} className="h-9">
+          <Select
+            id="exp-cat"
+            data-testid="expense-category-filter"
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            className="h-9"
+          >
             <option value="">All categories</option>
             {categories.options.map((c) => (
               <option key={c.code} value={c.code}>
@@ -234,7 +263,13 @@ export function OfficeExpensesPage() {
           <Label htmlFor="exp-status" className="text-xs text-slate-500">
             Status
           </Label>
-          <Select id="exp-status" data-testid="expense-status-filter" value={status} onChange={(e) => setStatus(e.target.value)} className="h-9">
+          <Select
+            id="exp-status"
+            data-testid="expense-status-filter"
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+            className="h-9"
+          >
             <option value="">All statuses</option>
             {Object.entries(STATUS).map(([value, s]) => (
               <option key={value} value={value}>
@@ -247,7 +282,13 @@ export function OfficeExpensesPage() {
           <Label htmlFor="exp-search" className="text-xs text-slate-500">
             Search
           </Label>
-          <Input id="exp-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Description, vendor, reference" className="h-9" />
+          <Input
+            id="exp-search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Description, vendor, reference"
+            className="h-9"
+          />
         </div>
       </div>
 
@@ -287,7 +328,7 @@ export function OfficeExpensesPage() {
                   </Td>
                   <Td className="max-w-72">
                     <p className="text-sm whitespace-pre-line text-slate-800">{e.description}</p>
-                    {e.remarks && <p className="mt-0.5 text-xs text-slate-500 italic">{e.remarks}</p>}
+                    <ExpenseRemarks expense={e} />
                   </Td>
                   <Td className="text-xs text-slate-600">
                     {e.vendor || '—'}
@@ -323,10 +364,18 @@ export function OfficeExpensesPage() {
                       {STATUS[e.status].label}
                     </Badge>
                     {e.decided_by && (
-                      <div className="mt-0.5 text-[11px] text-slate-400">by {nameOf(e.decided_by)}</div>
+                      <div className="mt-0.5 text-[11px] text-slate-400">
+                        {e.status === 'rejected' ? 'Rejected' : 'Approved'} by{' '}
+                        {nameOf(e.decided_by)}
+                      </div>
+                    )}
+                    {e.paid_by && (
+                      <div className="text-[11px] text-slate-400">Paid by {nameOf(e.paid_by)}</div>
                     )}
                   </Td>
-                  <Td className="text-xs whitespace-nowrap text-slate-500">{nameOf(e.submitted_by)}</Td>
+                  <Td className="text-xs whitespace-nowrap text-slate-500">
+                    {nameOf(e.submitted_by)}
+                  </Td>
                   <Td>
                     <div className="flex flex-wrap items-center justify-end gap-1">
                       {canManage && e.status === 'pending' && (
@@ -335,7 +384,7 @@ export function OfficeExpensesPage() {
                             type="button"
                             data-testid="approve-expense"
                             className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
-                            onClick={() => decide(e, 'approved')}
+                            onClick={() => setDeciding({ expense: e, next: 'approved' })}
                           >
                             <Check className="size-3.5" /> Approve
                           </button>
@@ -343,7 +392,7 @@ export function OfficeExpensesPage() {
                             type="button"
                             data-testid="reject-expense"
                             className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-red-600 hover:bg-red-50"
-                            onClick={() => setRejecting(e)}
+                            onClick={() => setDeciding({ expense: e, next: 'rejected' })}
                           >
                             <X className="size-3.5" /> Reject
                           </button>
@@ -354,7 +403,7 @@ export function OfficeExpensesPage() {
                           type="button"
                           data-testid="pay-expense"
                           className="rounded px-1.5 py-0.5 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
-                          onClick={() => decide(e, 'paid')}
+                          onClick={() => setDeciding({ expense: e, next: 'paid' })}
                         >
                           Mark paid
                         </button>
@@ -407,8 +456,9 @@ export function OfficeExpensesPage() {
           onClose={() => setDeleting(null)}
           message={
             <p>
-              Delete the expense of <span className="font-semibold">{inr(Number(deleting.amount))}</span>{' '}
-              on {formatDate(deleting.expense_date)} ({deleting.description})? Its bill is deleted too.
+              Delete the expense of{' '}
+              <span className="font-semibold">{inr(Number(deleting.amount))}</span> on{' '}
+              {formatDate(deleting.expense_date)} ({deleting.description})? Its bill is deleted too.
               This cannot be undone.
             </p>
           }
@@ -423,19 +473,28 @@ export function OfficeExpensesPage() {
           }
         />
       )}
-      {rejecting && (
-        <RejectModal
-          expense={rejecting}
+      {deciding && (
+        <DecisionModal
+          expense={deciding.expense}
+          next={deciding.next}
           saving={setExpenseStatus.isPending}
-          onClose={() => setRejecting(null)}
-          onReject={(reason) => decide(rejecting, 'rejected', reason)}
+          onClose={() => setDeciding(null)}
+          onConfirm={(remark) => decide(deciding.expense, deciding.next, remark)}
         />
       )}
     </div>
   )
 }
 
-function SummaryCard({ label, value, tone }: { label: string; value: string; tone: 'brand' | 'amber' | 'green' }) {
+function SummaryCard({
+  label,
+  value,
+  tone,
+}: {
+  label: string
+  value: string
+  tone: 'brand' | 'amber' | 'green'
+}) {
   const cls = {
     brand: 'border-brand-200 bg-brand-50 text-brand-800',
     amber: 'border-amber-200 bg-amber-50 text-amber-800',
@@ -449,40 +508,103 @@ function SummaryCard({ label, value, tone }: { label: string; value: string; ton
   )
 }
 
-function RejectModal({
+/** Each party's remark, labelled, under the description. */
+function ExpenseRemarks({ expense: e }: { expense: OfficeExpense }) {
+  const lines = [
+    { who: 'Employee', text: e.remarks },
+    { who: 'Approver', text: e.approver_remarks },
+    { who: 'Payment', text: e.payment_remarks },
+  ].filter((l) => l.text)
+  if (!lines.length) return null
+  return (
+    <div className="mt-1 space-y-0.5" data-testid="expense-remarks-list">
+      {lines.map((l) => (
+        <p key={l.who} className="text-xs text-slate-500">
+          <span className="font-medium text-slate-600">{l.who}:</span> {l.text}
+        </p>
+      ))}
+    </div>
+  )
+}
+
+const DECISION = {
+  approved: {
+    title: 'Approve expense',
+    label: 'Approver remarks (optional)',
+    button: 'Approve',
+    variant: 'primary' as const,
+    testid: 'confirm-approve-expense',
+    required: false,
+  },
+  rejected: {
+    title: 'Reject expense',
+    label: 'Reason',
+    button: 'Reject',
+    variant: 'danger' as const,
+    testid: 'confirm-reject-expense',
+    required: true,
+  },
+  paid: {
+    title: 'Mark expense paid',
+    label: 'Payment remarks (optional), e.g. paid by UPI, ref no.',
+    button: 'Mark paid',
+    variant: 'primary' as const,
+    testid: 'confirm-pay-expense',
+    required: false,
+  },
+}
+
+/** Approve, reject or mark paid, each with its own remark. */
+function DecisionModal({
   expense,
+  next,
   saving,
   onClose,
-  onReject,
+  onConfirm,
 }: {
   expense: OfficeExpense
+  next: 'approved' | 'rejected' | 'paid'
   saving: boolean
   onClose: () => void
-  onReject: (reason: string) => void
+  onConfirm: (remark: string) => void
 }) {
-  const [reason, setReason] = useState('')
+  const d = DECISION[next]
+  const [remark, setRemark] = useState('')
   return (
-    <Modal open onClose={onClose} title="Reject expense" testid="reject-expense-modal">
+    <Modal
+      open
+      onClose={onClose}
+      title={d.title}
+      testid={next === 'rejected' ? 'reject-expense-modal' : 'expense-decision-modal'}
+    >
       <form
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault()
-          onReject(reason)
+          onConfirm(remark)
         }}
       >
         <p className="text-sm text-slate-600">
           {expense.description} · {inr(Number(expense.amount))}
         </p>
+        <ExpenseRemarks expense={expense} />
         <div>
-          <Label htmlFor="reject-reason">Reason</Label>
-          <Textarea id="reject-reason" data-testid="reject-reason" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} required />
+          <Label htmlFor="decision-remark">{d.label}</Label>
+          <Textarea
+            id="decision-remark"
+            data-testid={next === 'rejected' ? 'reject-reason' : 'decision-remark'}
+            rows={3}
+            value={remark}
+            onChange={(e) => setRemark(e.target.value)}
+            required={d.required}
+          />
         </div>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" variant="danger" data-testid="confirm-reject-expense" loading={saving}>
-            Reject
+          <Button type="submit" variant={d.variant} data-testid={d.testid} loading={saving}>
+            {d.button}
           </Button>
         </div>
       </form>
@@ -552,11 +674,24 @@ function ExpenseModal({
         <div className="grid gap-3 sm:grid-cols-3">
           <div>
             <Label htmlFor="exp-date">Date</Label>
-            <Input id="exp-date" data-testid="expense-date" type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} required />
+            <Input
+              id="exp-date"
+              data-testid="expense-date"
+              type="date"
+              value={date}
+              max={today()}
+              onChange={(e) => setDate(e.target.value)}
+              required
+            />
           </div>
           <div>
             <Label htmlFor="exp-category">Category</Label>
-            <Select id="exp-category" data-testid="expense-category" value={category} onChange={(e) => setCategory(e.target.value)}>
+            <Select
+              id="exp-category"
+              data-testid="expense-category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+            >
               {categories.map((c) => (
                 <option key={c.code} value={c.code}>
                   {c.name}
@@ -569,21 +704,48 @@ function ExpenseModal({
           </div>
           <div>
             <Label htmlFor="exp-amount">Amount (₹)</Label>
-            <Input id="exp-amount" data-testid="expense-amount" type="number" min={1} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+            <Input
+              id="exp-amount"
+              data-testid="expense-amount"
+              type="number"
+              min={1}
+              step="0.01"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              required
+            />
           </div>
         </div>
         <div>
           <Label htmlFor="exp-description">Description</Label>
-          <Textarea id="exp-description" data-testid="expense-description" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What was bought or paid for" required />
+          <Textarea
+            id="exp-description"
+            data-testid="expense-description"
+            rows={2}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="What was bought or paid for"
+            required
+          />
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
           <div>
             <Label htmlFor="exp-vendor">Paid to (vendor)</Label>
-            <Input id="exp-vendor" data-testid="expense-vendor" value={vendor} onChange={(e) => setVendor(e.target.value)} />
+            <Input
+              id="exp-vendor"
+              data-testid="expense-vendor"
+              value={vendor}
+              onChange={(e) => setVendor(e.target.value)}
+            />
           </div>
           <div>
             <Label htmlFor="exp-mode">Payment mode</Label>
-            <Select id="exp-mode" data-testid="expense-mode" value={mode} onChange={(e) => setMode(e.target.value)}>
+            <Select
+              id="exp-mode"
+              data-testid="expense-mode"
+              value={mode}
+              onChange={(e) => setMode(e.target.value)}
+            >
               {PAYMENT_MODES.map((m) => (
                 <option key={m.value} value={m.value}>
                   {m.label}
@@ -593,11 +755,28 @@ function ExpenseModal({
           </div>
           <div>
             <Label htmlFor="exp-ref">Bill / reference no.</Label>
-            <Input id="exp-ref" data-testid="expense-reference" value={reference} onChange={(e) => setReference(e.target.value)} />
+            <Input
+              id="exp-ref"
+              data-testid="expense-reference"
+              value={reference}
+              onChange={(e) => setReference(e.target.value)}
+            />
           </div>
         </div>
         <div>
           <Label htmlFor="exp-bill">Bill / document</Label>
+          <div className="mb-1.5 flex flex-wrap items-center gap-2">
+            <CameraCaptureButton
+              testid="expense-bill-camera"
+              label="Take photo of bill"
+              fileName="bill"
+              onCapture={(f) => {
+                setFiles([f])
+                setRemoveBill(false)
+              }}
+            />
+            <span className="text-xs text-slate-400">or attach a file:</span>
+          </div>
           <FileInput
             id="exp-bill"
             testid="expense-bill"
@@ -615,18 +794,28 @@ function ExpenseModal({
           />
           {expense?.bill_path && files.length === 0 && (
             <label className="mt-1 inline-flex items-center gap-2 text-xs text-slate-600">
-              <input type="checkbox" checked={removeBill} onChange={(e) => setRemoveBill(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={removeBill}
+                onChange={(e) => setRemoveBill(e.target.checked)}
+              />
               Remove the current bill
             </label>
           )}
         </div>
         <div>
-          <Label htmlFor="exp-remarks">Remarks</Label>
-          <Input id="exp-remarks" data-testid="expense-remarks" value={remarks} onChange={(e) => setRemarks(e.target.value)} />
+          <Label htmlFor="exp-remarks">Your remarks</Label>
+          <Input
+            id="exp-remarks"
+            data-testid="expense-remarks"
+            value={remarks}
+            onChange={(e) => setRemarks(e.target.value)}
+          />
         </div>
         <div className="flex items-center justify-between gap-2">
           <p className="flex items-center gap-1 text-xs text-slate-400">
-            <Receipt className="size-3.5" /> New expenses start as Pending until an expense manager approves them.
+            <Receipt className="size-3.5" /> New expenses start as Pending until an expense manager
+            approves them.
           </p>
           <div className="flex gap-2">
             <Button type="button" variant="outline" onClick={onClose}>

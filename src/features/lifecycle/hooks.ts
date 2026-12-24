@@ -161,7 +161,8 @@ export function useUpdateResignation() {
       id: string
       lastWorkingDate: string
       reason: string
-      status: 'pending' | 'in_clearance' | 'completed'
+      /** An exit status code from the Exit Statuses master. */
+      status: string
     }) => {
       const { data, error } = await supabase
         .from('resignations')
