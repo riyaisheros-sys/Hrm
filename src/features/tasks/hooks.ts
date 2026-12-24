@@ -10,7 +10,12 @@ export interface TaskRow extends Tables<'tasks'> {
   assignee: { id: string; full_name: string; email: string } | null
   status: { id: string; name: string; slug: string; is_terminal: boolean } | null
   category: { id: string; name: string } | null
+  /** 'routine' tasks are daily work that stays open; 'new' (default) close when done. */
+  nature?: TaskNature
 }
+
+export type TaskNature = 'new' | 'routine'
+export const isRoutine = (t: { nature?: string | null }) => t.nature === 'routine'
 
 const TASK_SELECT =
   '*, creator:profiles!tasks_created_by_fkey(id,full_name,email), assignee:profiles!tasks_assignee_id_fkey(id,full_name,email), status:task_statuses(id,name,slug,is_terminal), category:task_categories(id,name)'
@@ -109,6 +114,7 @@ export interface NewTask {
   remarks?: string
   categoryId?: string | null
   bulkKey?: string | null
+  nature?: TaskNature
 }
 
 export function useCreateTask() {
@@ -131,6 +137,8 @@ export function useCreateTask() {
       // Only send bulk_key if we actually have one — keeps inserts working on
       // databases where the column has not yet been added (graceful rollout).
       if (t.bulkKey) insert.bulk_key = t.bulkKey
+      // Only routine needs the column; new tasks keep working before the migration.
+      if (t.nature === 'routine') insert.nature = 'routine'
       const { data, error } = await supabase
         .from('tasks')
         .insert(insert as never)
@@ -228,6 +236,7 @@ export interface TaskEdit {
   assigneeId?: string | null
   categoryId?: string | null
   remarks?: string | null
+  nature?: TaskNature
 }
 
 export function useUpdateTask() {
@@ -242,6 +251,7 @@ export function useUpdateTask() {
       if (p.categoryId !== undefined) patch.category_id = p.categoryId
       if (p.remarks !== undefined) patch.remarks = p.remarks?.trim() || null
       if (p.description !== undefined) patch.description = p.description?.trim() || null
+      if (p.nature !== undefined) patch.nature = p.nature
       if (p.assigneeId !== undefined) {
         patch.assignee_id = p.assigneeId
         // Keep task_type consistent: self when owner==assignee, assigned otherwise.
@@ -571,5 +581,81 @@ export function useReworkTask() {
     mutationFn: (args: { taskId: string; reason: string }) =>
       callLifecycle('rework_task', { p_task: args.taskId, p_reason: args.reason }),
     onSuccess: () => invalidateTasks(qc),
+  })
+}
+
+// task_routine_logs is newer than the generated types.
+const routineLogs = () => supabase.from('task_routine_logs' as 'planning_slots')
+
+export interface RoutineLog {
+  task_id: string
+  log_date: string
+  note: string | null
+  source: string
+  user_id: string | null
+}
+
+/** Days each routine task was done, last 60 days (empty before the migration). */
+export function useRoutineLogs() {
+  return useQuery({
+    queryKey: ['routine-logs'],
+    staleTime: 30_000,
+    queryFn: async () => {
+      const since = new Date(Date.now() - 60 * 86_400_000).toISOString().slice(0, 10)
+      const { data, error } = await routineLogs()
+        .select('task_id,log_date,note,source,user_id')
+        .gte('log_date' as 'plan_date', since)
+        .order('log_date' as 'plan_date', { ascending: false })
+      const byTask = new Map<string, RoutineLog[]>()
+      if (error) return byTask
+      for (const row of (data ?? []) as unknown as RoutineLog[])
+        byTask.set(row.task_id, [...(byTask.get(row.task_id) ?? []), row])
+      return byTask
+    },
+  })
+}
+
+/** Mark a routine task's work done for a day (today by default); it stays open. */
+export function useLogRoutineWork() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (args: {
+      taskId: string
+      date?: string
+      note?: string
+      source?: 'task' | 'planning'
+    }) => {
+      const { error } = await supabase.rpc(
+        'log_routine_work' as never,
+        {
+          p_task: args.taskId,
+          p_date: args.date ?? null,
+          p_note: args.note ?? null,
+          p_source: args.source ?? 'task',
+        } as never,
+      )
+      if (error) throw error
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['routine-logs'] })
+      qc.invalidateQueries({ queryKey: ['task-history'] })
+    },
+  })
+}
+
+/** Remove a day's routine log you made (undo "Done today"). */
+export function useUndoRoutineWork() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (args: { taskId: string; date: string }) => {
+      const { data, error } = await routineLogs()
+        .delete()
+        .eq('task_id', args.taskId)
+        .eq('log_date' as 'plan_date', args.date)
+        .select('task_id')
+      if (error) throw error
+      if (!data?.length) throw new Error('Only the person who marked it can undo it')
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['routine-logs'] }),
   })
 }

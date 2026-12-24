@@ -15,6 +15,9 @@ import { useOpenTaskCount, useEffectiveCapacity } from '@/features/tasks/hooks'
 import {
   useTaskCategories,
   useTasks,
+  isRoutine,
+  useLogRoutineWork,
+  type TaskNature,
 } from '@/features/tasks/hooks'
 import { todayInTz } from '@/features/attendance/geo'
 import { useAuth } from '@/features/auth/auth-context'
@@ -299,6 +302,7 @@ function SlotFormModal({
   onClose: () => void
 }) {
   const upsert = useUpsertSlot()
+  const logRoutine = useLogRoutineWork()
   const { user } = useAuth()
   const { data: tasks = [] } = useTasks()
   const { data: categories = [] } = useTaskCategories()
@@ -311,6 +315,8 @@ function SlotFormModal({
   const [planning, setPlanning] = useState(slot?.task_name ?? '')
   // Ticked task groups narrow the task list; none ticked shows every group.
   const [groupIds, setGroupIds] = useState<string[]>([])
+  // Routine / New classification narrows the list too (client, 17 Dec).
+  const [natureView, setNatureView] = useState<'' | TaskNature>('')
   // Several tasks can be worked on in one slot; the first is the slot's main task.
   const { data: linkedIds } = useSlotTaskIds(slot?.id)
   const [pickedIds, setPickedIds] = useState<string[] | null>(null)
@@ -345,8 +351,20 @@ function SlotFormModal({
   const toggleGroup = (id: string) =>
     setGroupIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
   const pendingTasks = openTasks.filter(
-    (task) => groupIds.length === 0 || groupIds.includes(groupOf(task.category_id)),
+    (task) =>
+      (groupIds.length === 0 || groupIds.includes(groupOf(task.category_id))) &&
+      (!natureView || (natureView === 'routine') === isRoutine(task)),
   )
+  const routineCount = openTasks.filter(isRoutine).length
+  const taskSections = (['routine', 'new'] as const)
+    .map((kind) => ({
+      kind,
+      label: kind === 'routine' ? 'Routine tasks' : 'New tasks',
+      tasks: pendingTasks
+        .filter((t) => (kind === 'routine') === isRoutine(t))
+        .sort((a, b) => a.title.localeCompare(b.title)),
+    }))
+    .filter((section) => section.tasks.length > 0)
 
   return (
     <Modal
@@ -382,6 +400,21 @@ function SlotFormModal({
             },
             {
               onSuccess: () => {
+                // A slot finished at 100% marks its routine tasks done for that
+                // day; the routine task itself stays open.
+                if (progress >= 100) {
+                  const routineIds = taskIds.filter((id) => {
+                    const task = tasks.find((t) => t.id === id)
+                    return task && isRoutine(task) && !task.status?.is_terminal
+                  })
+                  for (const id of routineIds)
+                    logRoutine.mutate({
+                      taskId: id,
+                      date: planDate,
+                      note: working.trim() || planning.trim() || undefined,
+                      source: 'planning',
+                    })
+                }
                 toast.success(slot ? 'Slot saved' : 'Slot added')
                 onClose()
               },
@@ -470,7 +503,9 @@ function SlotFormModal({
                         onChange={() => toggleGroup(group.id)}
                       />
                       <span className="flex-1 text-slate-800">{group.name}</span>
-                      <span className="text-xs text-slate-400">{groupCount.get(group.id) ?? 0}</span>
+                      <span className="text-xs text-slate-400">
+                        {groupCount.get(group.id) ?? 0}
+                      </span>
                     </label>
                   ))
                 )}
@@ -480,7 +515,35 @@ function SlotFormModal({
               </p>
             </div>
             <div className="sm:col-span-2">
-              <Label>Tasks in this slot</Label>
+              <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                <Label className="mb-0">Tasks in this slot</Label>
+                <div
+                  className="inline-flex overflow-hidden rounded-lg border border-slate-200 text-xs"
+                  data-testid="slot-form-nature"
+                >
+                  {(
+                    [
+                      ['', 'All'],
+                      ['routine', `Routine${routineCount ? ` (${routineCount})` : ''}`],
+                      ['new', 'New'],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value || 'all'}
+                      type="button"
+                      data-testid={`slot-form-nature-${value || 'all'}`}
+                      onClick={() => setNatureView(value)}
+                      className={
+                        natureView === value
+                          ? 'bg-brand-600 px-2.5 py-1 font-medium text-white'
+                          : 'bg-white px-2.5 py-1 text-slate-600 hover:bg-slate-50'
+                      }
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               {taskIds.length > 0 && (
                 <div className="mb-2 flex flex-wrap gap-1.5" data-testid="slot-form-picked">
                   {taskIds.map((id, i) => (
@@ -507,36 +570,47 @@ function SlotFormModal({
                 data-testid="slot-form-task-list"
               >
                 {pendingTasks.length === 0 ? (
-                  <p className="px-3 py-2 text-xs text-slate-400">No pending tasks in these groups.</p>
+                  <p className="px-3 py-2 text-xs text-slate-400">
+                    No pending tasks in these groups.
+                  </p>
                 ) : (
-                  pendingTasks
-                    .slice()
-                    .sort((a, b) => a.title.localeCompare(b.title))
-                    .map((task) => (
-                      <label
-                        key={task.id}
-                        className="flex cursor-pointer items-center gap-2 border-b border-slate-100 px-3 py-1.5 text-sm last:border-b-0 hover:bg-slate-50"
-                      >
-                        <input
-                          type="checkbox"
-                          className="accent-brand-600"
-                          data-testid={`slot-form-task-opt`}
-                          checked={taskIds.includes(task.id)}
-                          onChange={() => toggleTask(task.id)}
-                        />
-                        <span className="flex-1 text-slate-800">{task.title}</span>
-                        {groupIds.length !== 1 && (
-                          <span className="shrink-0 text-xs text-slate-400">
-                            {groupNames.get(task.category_id ?? '') ?? ''}
+                  taskSections.map((section) => (
+                    <div key={section.kind} data-testid={`slot-form-section-${section.kind}`}>
+                      <p className="sticky top-0 z-10 border-b border-slate-100 bg-slate-50 px-3 py-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+                        {section.label}
+                        {section.kind === 'routine' && (
+                          <span className="ml-1 font-normal tracking-normal normal-case">
+                            · 100% marks them done for the day; they stay open
                           </span>
                         )}
-                      </label>
-                    ))
+                      </p>
+                      {section.tasks.map((task) => (
+                        <label
+                          key={task.id}
+                          className="flex cursor-pointer items-center gap-2 border-b border-slate-100 px-3 py-1.5 text-sm last:border-b-0 hover:bg-slate-50"
+                        >
+                          <input
+                            type="checkbox"
+                            className="accent-brand-600"
+                            data-testid={`slot-form-task-opt`}
+                            checked={taskIds.includes(task.id)}
+                            onChange={() => toggleTask(task.id)}
+                          />
+                          <span className="flex-1 text-slate-800">{task.title}</span>
+                          {groupIds.length !== 1 && (
+                            <span className="shrink-0 text-xs text-slate-400">
+                              {groupNames.get(task.category_id ?? '') ?? ''}
+                            </span>
+                          )}
+                        </label>
+                      ))}
+                    </div>
+                  ))
                 )}
               </div>
               <p className="mt-1 text-xs text-slate-500">
-                Tick every task you will work on in this slot. The update below is recorded
-                against each of them.
+                Tick every task you will work on in this slot. The update below is recorded against
+                each of them.
               </p>
             </div>
           </div>

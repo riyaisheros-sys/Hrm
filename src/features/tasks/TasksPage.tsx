@@ -17,6 +17,7 @@ import {
   MessageSquarePlus,
   Pencil,
   Plus,
+  Repeat,
   Send,
   Settings2,
   Trash2,
@@ -50,10 +51,17 @@ import {
   useReworkTask,
   useOpenTaskCount,
   useEffectiveCapacity,
+  isRoutine,
+  useRoutineLogs,
+  useLogRoutineWork,
+  useUndoRoutineWork,
+  type RoutineLog,
+  type TaskNature,
   type TaskRow,
 } from './hooks'
 import { availableActions, styleForStatus } from './status-ui'
 import { TaskCapacityModal } from './TaskCapacityModal'
+import { todayInTz } from '@/features/attendance/geo'
 import { useActivePeople } from '@/lib/people'
 import { useAuth } from '@/features/auth/auth-context'
 import { useProfile } from '@/features/rbac/profile-context'
@@ -107,6 +115,8 @@ export function TasksPage() {
   const [statusFilter, setStatusFilter] = useState('')
   const [groupFilter, setGroupFilter] = useState('')
   const [priorityFilter, setPriorityFilter] = useState('')
+  const [natureFilter, setNatureFilter] = useState<'' | TaskNature>('')
+  const { data: routineLogs } = useRoutineLogs()
   const [search, setSearch] = useState('')
   // Quick views from the summary cards.
   const [quick, setQuick] = useState<'' | 'overdue' | 'due_today'>('')
@@ -157,11 +167,12 @@ export function TasksPage() {
           (!groupFilter ||
             (groupFilter === '__none' ? !t.category_id : t.category_id === groupFilter)) &&
           (!priorityFilter || t.priority === priorityFilter) &&
+          (!natureFilter || (natureFilter === 'routine') === isRoutine(t)) &&
           (!needle ||
             t.title.toLowerCase().includes(needle) ||
             (t.description ?? '').toLowerCase().includes(needle)),
       ),
-    [inView, assignorFilter, assigneeFilter, groupFilter, priorityFilter, needle],
+    [inView, assignorFilter, assigneeFilter, groupFilter, priorityFilter, natureFilter, needle],
   )
 
   // Summary cards: counts over the current scope (filters except status).
@@ -200,6 +211,7 @@ export function TasksPage() {
     statusFilter ||
     groupFilter ||
     priorityFilter ||
+    natureFilter ||
     needle ||
     quick
   )
@@ -209,6 +221,7 @@ export function TasksPage() {
     setStatusFilter('')
     setGroupFilter('')
     setPriorityFilter('')
+    setNatureFilter('')
     setSearch('')
     setQuick('')
   }
@@ -262,7 +275,7 @@ export function TasksPage() {
   const pagination = usePagination(
     displayItems,
     25,
-    `${filter}|${assignorFilter}|${assigneeFilter}|${statusFilter}|${groupFilter}|${priorityFilter}|${needle}|${quick}|${showCompleted}|${controls.stateKey}`,
+    `${filter}|${assignorFilter}|${assigneeFilter}|${statusFilter}|${groupFilter}|${priorityFilter}|${natureFilter}|${needle}|${quick}|${showCompleted}|${controls.stateKey}`,
   )
   const { pagedItems, pageStart } = pagination
 
@@ -285,6 +298,15 @@ export function TasksPage() {
         >
           <div>{t.title}</div>
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs font-normal">
+            {isRoutine(t) && (
+              <span
+                data-testid="task-routine-badge"
+                title="Routine task: daily work, stays open"
+                className="inline-flex items-center gap-1 rounded-md bg-sky-50 px-1.5 py-0.5 text-sky-700"
+              >
+                <Repeat className="size-3" /> Routine
+              </span>
+            )}
             {t.category?.name && (
               <span
                 data-testid="task-group"
@@ -358,19 +380,25 @@ export function TasksPage() {
               ? 'Rejected'
               : t.completed_at
                 ? `Done ${formatDate(t.completed_at)}`
-                : 'Not completed'}
+                : isRoutine(t)
+                  ? 'Routine · stays open'
+                  : 'Not completed'}
           </div>
         </Td>
         <Td>
-          <div className="flex items-center gap-2" data-testid="task-progress">
-            <div className="h-1.5 w-12 overflow-hidden rounded-full bg-slate-100">
-              <div
-                className="bg-brand-500 h-full rounded-full"
-                style={{ width: `${t.progress_percent}%` }}
-              />
+          {isRoutine(t) ? (
+            <RoutineProgress logs={routineLogs?.get(t.id) ?? []} />
+          ) : (
+            <div className="flex items-center gap-2" data-testid="task-progress">
+              <div className="h-1.5 w-12 overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className="bg-brand-500 h-full rounded-full"
+                  style={{ width: `${t.progress_percent}%` }}
+                />
+              </div>
+              <span className="text-xs text-slate-500">{t.progress_percent}%</span>
             </div>
-            <span className="text-xs text-slate-500">{t.progress_percent}%</span>
-          </div>
+          )}
         </Td>
         <Td>
           <Badge
@@ -388,7 +416,12 @@ export function TasksPage() {
           )}
         >
           <div className="flex w-36 flex-wrap items-center justify-end gap-1">
-            <LifecycleActions task={t} userId={user!.id} canApproveAny={canManageStatuses} />
+            <LifecycleActions
+              task={t}
+              userId={user!.id}
+              canApproveAny={canManageStatuses}
+              routineLogs={routineLogs?.get(t.id) ?? []}
+            />
             <button
               data-testid="update-status-button"
               aria-label={`Update status of ${t.title}`}
@@ -612,6 +645,22 @@ export function TasksPage() {
             <option value="high">High</option>
             <option value="medium">Medium</option>
             <option value="low">Low</option>
+          </Select>
+        </div>
+        <div>
+          <Label htmlFor="task-nature-filter" className="text-xs text-slate-500">
+            Type
+          </Label>
+          <Select
+            id="task-nature-filter"
+            data-testid="task-nature-filter"
+            value={natureFilter}
+            onChange={(e) => setNatureFilter(e.target.value as '' | TaskNature)}
+            className="h-9"
+          >
+            <option value="">New &amp; routine</option>
+            <option value="new">New tasks</option>
+            <option value="routine">Routine tasks</option>
           </Select>
         </div>
         <div>
@@ -894,6 +943,7 @@ function NewTaskModal({
   const [remarks, setRemarks] = useState('')
   const [description, setDescription] = useState('')
   const [categoryId, setCategoryId] = useState('')
+  const [nature, setNature] = useState<TaskNature>('new')
 
   const sortedUsers = useMemo(
     () =>
@@ -950,6 +1000,7 @@ function NewTaskModal({
                   description: description.trim() || undefined,
                   categoryId: categoryId || null,
                   bulkKey,
+                  nature,
                 }),
               ),
             )
@@ -1008,6 +1059,9 @@ function NewTaskModal({
               <option value="medium">Medium</option>
               <option value="high">High</option>
             </Select>
+          </div>
+          <div className="col-span-2">
+            <TaskNaturePicker value={nature} onChange={setNature} idPrefix="task" />
           </div>
           <div>
             <Label htmlFor="task-due">Due date</Label>
@@ -1170,6 +1224,7 @@ function EditTaskModal({
   const [categoryId, setCategoryId] = useState(task.category_id ?? '')
   const [remarks, setRemarks] = useState(task.remarks ?? '')
   const [description, setDescription] = useState(task.description ?? '')
+  const [nature, setNature] = useState<TaskNature>(isRoutine(task) ? 'routine' : 'new')
 
   return (
     <Modal open onClose={onClose} title={`Edit: ${task.title}`} testid="edit-task-modal">
@@ -1193,6 +1248,7 @@ function EditTaskModal({
                 categoryId: categoryId || null,
                 remarks,
                 description,
+                ...(nature !== (isRoutine(task) ? 'routine' : 'new') ? { nature } : {}),
               },
             },
             {
@@ -1227,6 +1283,9 @@ function EditTaskModal({
           />
         </div>
         <div className="grid grid-cols-2 gap-3">
+          <div className="col-span-2">
+            <TaskNaturePicker value={nature} onChange={setNature} idPrefix="edit-task" />
+          </div>
           <div>
             <Label htmlFor="edit-task-priority">Priority</Label>
             <Select
@@ -1570,9 +1629,33 @@ function StatusModal({
 function HistoryModal({ task, onClose }: { task: TaskRow; onClose: () => void }) {
   const { data: history = [], isLoading } = useTaskHistory(task.id)
   const { data: planning = [], isLoading: planningLoading } = useTaskPlanning(task.id)
+  const { data: routineLogs } = useRoutineLogs()
+  const dailyLog = isRoutine(task) ? (routineLogs?.get(task.id) ?? []) : []
   return (
     <Modal open onClose={onClose} title={`History: ${task.title}`} testid="history-modal">
       <div className="space-y-5">
+        {isRoutine(task) && (
+          <section data-testid="routine-log">
+            <h3 className="mb-2 text-xs font-semibold tracking-wide text-slate-500 uppercase">
+              Daily log (last 60 days)
+            </h3>
+            {dailyLog.length === 0 ? (
+              <p className="text-sm text-slate-400">Not marked done on any day yet.</p>
+            ) : (
+              <ul className="space-y-1.5">
+                {dailyLog.map((l) => (
+                  <li key={l.log_date} className="border-l-2 border-emerald-300 pl-3 text-sm">
+                    <span className="font-medium text-slate-800">{formatDate(l.log_date)}</span>
+                    <span className="ml-2 text-xs text-slate-400">
+                      {l.source === 'planning' ? 'from planning' : 'Done today'}
+                    </span>
+                    {l.note && <p className="text-slate-600">{l.note}</p>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
         <section>
           <h3 className="mb-2 text-xs font-semibold tracking-wide text-slate-500 uppercase">
             Status history
@@ -1825,6 +1908,29 @@ function StatusMasterModal({ onClose }: { onClose: () => void }) {
  * -------------------------------------------------------------------------- */
 
 function LifecycleActions({
+  task,
+  userId,
+  canApproveAny,
+  routineLogs = [],
+}: {
+  task: TaskRow
+  userId: string
+  canApproveAny: boolean
+  routineLogs?: RoutineLog[]
+}) {
+  if (isRoutine(task))
+    return (
+      <RoutineActions
+        task={task}
+        userId={userId}
+        canApproveAny={canApproveAny}
+        logs={routineLogs}
+      />
+    )
+  return <NewTaskActions task={task} userId={userId} canApproveAny={canApproveAny} />
+}
+
+function NewTaskActions({
   task,
   userId,
   canApproveAny,
@@ -2192,5 +2298,228 @@ function TaskSummaryCards({
         </button>
       ))}
     </div>
+  )
+}
+
+/** New task (closes when done) or Routine task (daily work, stays open). */
+function TaskNaturePicker({
+  value,
+  onChange,
+  idPrefix,
+}: {
+  value: TaskNature
+  onChange: (next: TaskNature) => void
+  idPrefix: string
+}) {
+  const options: { value: TaskNature; label: string; hint: string }[] = [
+    { value: 'new', label: 'New task', hint: 'One-off work. Closes when it is done.' },
+    {
+      value: 'routine',
+      label: 'Routine task',
+      hint: 'Daily work. "Done today" is recorded each day; the task stays open.',
+    },
+  ]
+  return (
+    <div>
+      <Label>Task type</Label>
+      <div className="grid grid-cols-2 gap-2" data-testid={`${idPrefix}-nature`}>
+        {options.map((o) => (
+          <label
+            key={o.value}
+            className={cn(
+              'cursor-pointer rounded-lg border px-3 py-2 text-sm',
+              value === o.value
+                ? 'border-brand-500 bg-brand-50 ring-brand-500 ring-1'
+                : 'border-slate-200 hover:border-slate-300',
+            )}
+          >
+            <span className="flex items-center gap-2 font-medium text-slate-800">
+              <input
+                type="radio"
+                name={`${idPrefix}-nature`}
+                data-testid={`${idPrefix}-nature-${o.value}`}
+                className="accent-brand-600"
+                checked={value === o.value}
+                onChange={() => onChange(o.value)}
+              />
+              {o.value === 'routine' && <Repeat className="size-3.5 text-sky-600" />}
+              {o.label}
+            </span>
+            <span className="mt-0.5 block text-xs text-slate-500">{o.hint}</span>
+          </label>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** Last 7 days of a routine task: one dot per day, filled when done. */
+function RoutineProgress({ logs }: { logs: RoutineLog[] }) {
+  const today = todayInTz()
+  const done = new Set(logs.map((l) => l.log_date))
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(`${today}T00:00:00`)
+    d.setDate(d.getDate() - (6 - i))
+    return d.toLocaleDateString('en-CA')
+  })
+  const count = days.filter((d) => done.has(d)).length
+  return (
+    <div data-testid="task-routine-progress" title={`Done on ${count} of the last 7 days`}>
+      <div className="flex gap-0.5">
+        {days.map((d) => (
+          <span
+            key={d}
+            title={`${formatDate(d)}: ${done.has(d) ? 'done' : 'not done'}`}
+            className={cn(
+              'size-2 rounded-full',
+              done.has(d) ? 'bg-emerald-500' : 'bg-slate-200',
+              d === today && 'ring-1 ring-slate-400 ring-offset-1',
+            )}
+          />
+        ))}
+      </div>
+      <div className="mt-0.5 text-[11px] text-slate-500">
+        {done.has(today) ? 'Done today' : 'Not done today'} · {count}/7
+      </div>
+    </div>
+  )
+}
+
+/** Routine task: "Done today" records the day's work; the task stays open. */
+function RoutineActions({
+  task,
+  userId,
+  canApproveAny,
+  logs,
+}: {
+  task: TaskRow
+  userId: string
+  canApproveAny: boolean
+  logs: RoutineLog[]
+}) {
+  const toast = useToast()
+  const accept = useAcceptTask()
+  const reject = useRejectTask()
+  const logWork = useLogRoutineWork()
+  const undo = useUndoRoutineWork()
+  const [noteOpen, setNoteOpen] = useState(false)
+  const [rejecting, setRejecting] = useState(false)
+  const today = todayInTz()
+  const todayLog = logs.find((l) => l.log_date === today)
+  const slug = task.status?.slug ?? ''
+  const isAssignee = task.assignee_id === userId
+  const isSelfTask = task.created_by === task.assignee_id
+  const closed = !!task.status?.is_terminal
+  const needsAccept = isAssignee && !isSelfTask && slug === 'pending'
+  const canLog =
+    !closed && !needsAccept && (isAssignee || task.created_by === userId || canApproveAny)
+  const fail = (err: unknown) => toast.error('Could not update task', (err as Error).message)
+
+  return (
+    <>
+      {needsAccept && (
+        <>
+          <button
+            data-testid="task-accept"
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
+            onClick={() =>
+              accept.mutate(
+                { taskId: task.id },
+                {
+                  onSuccess: (r) =>
+                    r.warning ? toast.error('Capacity warning', r.warning) : toast.success('Done'),
+                  onError: fail,
+                },
+              )
+            }
+          >
+            <Check className="size-3.5" /> Accept
+          </button>
+          <button
+            data-testid="task-reject"
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+            onClick={() => setRejecting(true)}
+          >
+            <X className="size-3.5" /> Reject
+          </button>
+        </>
+      )}
+      {canLog &&
+        (todayLog ? (
+          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700">
+            <CheckCheck className="size-3.5" /> Today
+            {todayLog.user_id === userId && (
+              <button
+                type="button"
+                data-testid="task-routine-undo"
+                title="Undo today's mark"
+                className="ml-1 text-emerald-500 hover:text-emerald-800"
+                onClick={() =>
+                  undo.mutate(
+                    { taskId: task.id, date: today },
+                    { onSuccess: () => toast.success('Removed today’s mark'), onError: fail },
+                  )
+                }
+              >
+                <Undo2 className="size-3" />
+              </button>
+            )}
+          </span>
+        ) : (
+          <button
+            data-testid="task-routine-done"
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
+            onClick={() => setNoteOpen(true)}
+          >
+            <CheckCheck className="size-3.5" /> Done today
+          </button>
+        ))}
+      {noteOpen && (
+        <ReasonModal
+          title="Today’s work done"
+          label="What was done today? (optional)"
+          confirmLabel="Mark done for today"
+          required={false}
+          loading={logWork.isPending}
+          onClose={() => setNoteOpen(false)}
+          onConfirm={(note) =>
+            logWork.mutate(
+              { taskId: task.id, note },
+              {
+                onSuccess: () => {
+                  toast.success(
+                    'Marked done for today',
+                    'The routine task stays open for tomorrow.',
+                  )
+                  setNoteOpen(false)
+                },
+                onError: fail,
+              },
+            )
+          }
+        />
+      )}
+      {rejecting && (
+        <ReasonModal
+          title="Reject assignment"
+          label="Why are you declining this task?"
+          confirmLabel="Reject"
+          loading={reject.isPending}
+          onClose={() => setRejecting(false)}
+          onConfirm={(reason) =>
+            reject.mutate(
+              { taskId: task.id, reason },
+              {
+                onSuccess: () => {
+                  toast.success('Assignment rejected')
+                  setRejecting(false)
+                },
+                onError: fail,
+              },
+            )
+          }
+        />
+      )}
+    </>
   )
 }
