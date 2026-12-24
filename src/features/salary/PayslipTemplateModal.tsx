@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/Input'
 import { Label } from '@/components/ui/Label'
 import { Textarea } from '@/components/ui/Textarea'
 import { FileInput } from '@/components/ui/FileInput'
+import { ImagePicker } from '@/components/ui/ImagePicker'
 
 /** Shrinks a picked logo so it can be stored with the template. */
 async function logoDataUrl(file: File): Promise<string> {
@@ -23,78 +24,6 @@ async function logoDataUrl(file: File): Promise<string> {
 }
 
 /** Shrinks a picked signature or seal; transparent PNG keeps a clean look on the slip. */
-async function artDataUrl(file: File, maxW: number, maxH: number): Promise<string> {
-  const bitmap = await createImageBitmap(file)
-  const k = Math.min(1, maxW / bitmap.width, maxH / bitmap.height)
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(bitmap.width * k))
-  canvas.height = Math.max(1, Math.round(bitmap.height * k))
-  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-  return canvas.toDataURL('image/png')
-}
-
-function ArtPicker({
-  id,
-  label,
-  hint,
-  value,
-  maxW,
-  maxH,
-  onChange,
-}: {
-  id: string
-  label: string
-  hint: string
-  value: string
-  maxW: number
-  maxH: number
-  onChange: (dataUrl: string) => void
-}) {
-  const toast = useToast()
-  const [files, setFiles] = useState<File[]>([])
-  return (
-    <div>
-      <Label htmlFor={id}>{label}</Label>
-      <FileInput
-        id={id}
-        testid={id}
-        accept="image/png,image/jpeg,image/webp"
-        files={files}
-        hint={hint}
-        onChange={(picked) => {
-          setFiles(picked)
-          if (picked[0])
-            artDataUrl(picked[0], maxW, maxH)
-              .then(onChange)
-              .catch(() => {
-                setFiles([])
-                toast.error('That file is not an image')
-              })
-        }}
-      />
-      {value && (
-        <div className="mt-2 flex items-center gap-3">
-          <img
-            src={value}
-            alt={label}
-            className="max-h-14 max-w-40 rounded border border-slate-200 bg-white object-contain p-1"
-          />
-          <button
-            type="button"
-            className="text-xs text-red-600 hover:underline"
-            onClick={() => {
-              onChange('')
-              setFiles([])
-            }}
-          >
-            Remove
-          </button>
-        </div>
-      )}
-    </div>
-  )
-}
-
 /** Edit the salary slip's format: company block, logo, fields, sections. */
 export function PayslipTemplateModal({
   existing,
@@ -282,7 +211,7 @@ export function PayslipTemplateModal({
                 </p>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                <ArtPicker
+                <ImagePicker
                   id="slip-signature-image"
                   label="Signature image"
                   hint="Scan or photo of the signature"
@@ -297,7 +226,7 @@ export function PayslipTemplateModal({
                     }))
                   }
                 />
-                <ArtPicker
+                <ImagePicker
                   id="slip-seal-image"
                   label="Company seal / stamp"
                   hint="Round or square stamp image"

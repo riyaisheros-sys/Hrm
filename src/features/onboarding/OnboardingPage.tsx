@@ -1,21 +1,20 @@
 import { useMemo, useState } from 'react'
-import { FileText, Plus, Tags } from 'lucide-react'
+import { FileText, Plus, Settings2, Tags } from 'lucide-react'
 import { useLetterTypes, useTemplates, type OnboardingTemplate } from './hooks'
 import { LetterTypesModal } from './LetterTypesModal'
 import { TemplateModal } from './TemplateModal'
 import { TemplateRowActions } from './TemplateRowActions'
 import { useUsers } from '@/features/admin/users/hooks'
 import { useDepartments, useTeams } from '@/features/admin/hierarchy/hooks'
-import { generateLetterPdf } from '@/lib/pdfLetter'
+import { DocumentComposer } from '@/features/documents/DocumentComposer'
+import { DocumentFormatModal } from '@/features/documents/DocumentFormatModal'
 import { formatDate } from '@/lib/format'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Card, CardBody } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import { Label } from '@/components/ui/Label'
-import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
-import { Modal } from '@/components/ui/Modal'
 
 /** All known template variables with a nice label and example. */
 const VARIABLE_LABELS: Record<string, string> = {
@@ -34,21 +33,6 @@ const VARIABLE_LABELS: Record<string, string> = {
   email: 'Email',
 }
 
-function extractVariables(body: string): string[] {
-  const seen = new Set<string>()
-  const result: string[] = []
-  const re = /\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}/gi
-  let match
-  while ((match = re.exec(body)) !== null) {
-    const name = match[1].toLowerCase()
-    if (!seen.has(name)) {
-      seen.add(name)
-      result.push(name)
-    }
-  }
-  return result
-}
-
 export function OnboardingPage() {
   const { data: users = [] } = useUsers()
   const { data: letterTypes } = useLetterTypes('joining')
@@ -63,6 +47,7 @@ export function OnboardingPage() {
   const employee = users.find((u) => u.id === effectiveUser)
   const [tplOpen, setTplOpen] = useState(false)
   const [varsFor, setVarsFor] = useState<OnboardingTemplate | null>(null)
+  const [formatOpen, setFormatOpen] = useState(false)
 
   const sortedUsers = useMemo(
     () => [...users].sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email)),
@@ -103,6 +88,13 @@ export function OnboardingPage() {
         description="Reusable document templates — generate personalised letters for any employee. Variables in the body are filled in from the employee record and from a quick prompt for the rest."
         actions={
           <div className="flex gap-2">
+            <Button
+              variant="outline"
+              data-testid="document-format-button"
+              onClick={() => setFormatOpen(true)}
+            >
+              <Settings2 className="size-4" /> Company format
+            </Button>
             {letterTypes?.managed && (
               <Button
                 variant="outline"
@@ -172,105 +164,19 @@ export function OnboardingPage() {
       {tplOpen && <TemplateModal docTypes={docTypes} onClose={() => setTplOpen(false)} />}
       {typesOpen && <LetterTypesModal stage="joining" onClose={() => setTypesOpen(false)} />}
 
+      {formatOpen && <DocumentFormatModal onClose={() => setFormatOpen(false)} />}
       {varsFor && employee && (
-        <VariablePromptModal
-          template={varsFor}
-          variables={extractVariables(varsFor.body)}
+        <DocumentComposer
+          employee={employee}
+          templates={templates}
+          initialTemplateId={varsFor.id}
           seed={seededValuesFor(varsFor)}
+          labels={VARIABLE_LABELS}
+          docTypes={docTypes}
+          canAttach
           onClose={() => setVarsFor(null)}
-          onGenerate={(values) => {
-            let body = varsFor.body
-            for (const [key, val] of Object.entries(values)) {
-              body = body.replaceAll(`{{${key}}}`, val)
-            }
-            generateLetterPdf(
-              `${varsFor.doc_type}-${(employee.full_name || 'doc').replace(/\s+/g, '-').toLowerCase()}`,
-              varsFor.title,
-              body.split('\n\n'),
-            )
-            setVarsFor(null)
-          }}
         />
       )}
     </div>
-  )
-}
-
-/**
- * Prompt for every template variable. Known ones are pre-filled from the
- * selected employee record; the admin fills in or overrides any value, then
- * generate downloads the personalised PDF.
- */
-function VariablePromptModal({
-  template,
-  variables,
-  seed,
-  onClose,
-  onGenerate,
-}: {
-  template: OnboardingTemplate
-  variables: string[]
-  seed: Record<string, string>
-  onClose: () => void
-  onGenerate: (values: Record<string, string>) => void
-}) {
-  const [values, setValues] = useState<Record<string, string>>(() => {
-    const init: Record<string, string> = {}
-    for (const v of variables) init[v] = seed[v] ?? ''
-    return init
-  })
-
-  // No variables in template: just generate immediately (no modal needed).
-  if (variables.length === 0) {
-    onGenerate({})
-    return null
-  }
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={`Fill variables — ${template.title}`}
-      testid="template-variables-modal"
-    >
-      <form
-        className="space-y-3"
-        onSubmit={(e) => {
-          e.preventDefault()
-          onGenerate(values)
-        }}
-      >
-        <p className="text-xs text-slate-500">
-          Fields with pre-filled values come from the employee record. Leave a value as you want it
-          to appear in the letter — or change it.
-        </p>
-        <div className="max-h-[50vh] space-y-3 overflow-y-auto pr-1">
-          {variables.map((v) => (
-            <div key={v}>
-              <Label htmlFor={`tplvar-${v}`}>
-                {VARIABLE_LABELS[v] ?? v}{' '}
-                <span className="text-xs text-slate-400">{`{{${v}}}`}</span>
-              </Label>
-              <Input
-                id={`tplvar-${v}`}
-                data-testid={`tplvar-${v}`}
-                value={values[v] ?? ''}
-                onChange={(e) => setValues((current) => ({ ...current, [v]: e.target.value }))}
-                type={v.includes('date') ? 'date' : v === 'salary' ? 'number' : 'text'}
-                placeholder={VARIABLE_LABELS[v] ?? v}
-              />
-            </div>
-          ))}
-        </div>
-        <div className="flex justify-end gap-2 border-t border-slate-200 pt-3">
-          <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" data-testid="generate-with-vars">
-            Generate letter
-          </Button>
-        </div>
-      </form>
-    </Modal>
   )
 }

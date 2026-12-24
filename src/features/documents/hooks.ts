@@ -211,3 +211,49 @@ export async function getDocumentUrl(id: string, path: string): Promise<string |
   if (error) return null
   return data.signedUrl
 }
+
+/** A document made from a template keeps its text for editing later. */
+export type GeneratedFields = {
+  content?: string | null
+  template_id?: string | null
+  ref_no?: string | null
+}
+
+/** Save a company-format document to an employee's Doc Vault (next version of its type). */
+export function useAttachGeneratedDocument() {
+  const qc = useQueryClient()
+  const { user } = useAuth()
+  return useMutation({
+    mutationFn: async (input: {
+      employeeId: string
+      docType: string
+      title: string
+      file: File
+      content: string
+      templateId?: string | null
+      refNo?: string | null
+    }) => {
+      if (!input.title.trim()) throw new Error('Title is required')
+      const path = `${input.employeeId}/${input.docType}/${crypto.randomUUID()}-${safeFileName(input.file.name)}`
+      const up = await supabase.storage
+        .from('documents')
+        .upload(path, input.file, { upsert: false, contentType: 'application/pdf' })
+      if (up.error) throw up.error
+      const { error } = await supabase.from('employee_documents').insert({
+        employee_id: input.employeeId,
+        doc_type: input.docType,
+        title: input.title.trim(),
+        storage_path: path,
+        uploaded_by: user?.id ?? null,
+        content: input.content,
+        template_id: input.templateId ?? null,
+        ref_no: input.refNo?.trim() || null,
+      } as never)
+      if (error) {
+        await supabase.storage.from('documents').remove([path])
+        throw error
+      }
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['emp-documents'] }),
+  })
+}

@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import {
   Download,
   Eye,
+  FilePen,
   FileText,
   History,
   Pencil,
@@ -23,6 +24,7 @@ import {
   useUploadDocument,
   type DocumentType,
   type EmployeeDocument,
+  type GeneratedFields,
 } from './hooks'
 import {
   useOnboarding,
@@ -32,6 +34,9 @@ import {
   type OnboardingItem,
 } from '@/features/onboarding/hooks'
 import { useUsers } from '@/features/admin/users/hooks'
+import { useTemplates } from '@/features/onboarding/hooks'
+import { DocumentComposer, type ComposerStart } from './DocumentComposer'
+import { DocumentFormatModal } from './DocumentFormatModal'
 import { useToast } from '@/components/ui/toast-context'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Card, CardBody } from '@/components/ui/Card'
@@ -47,7 +52,7 @@ import { usePagination } from '@/lib/usePagination'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { FileInput } from '@/components/ui/FileInput'
 import { usePeople } from '@/lib/people'
-import { formatDateTime } from '@/lib/format'
+import { formatDate, formatDateTime } from '@/lib/format'
 
 const ITEM_STATUS: OnboardingItem['status'][] = ['pending', 'submitted', 'verified']
 
@@ -82,6 +87,9 @@ export function DocumentsPage() {
   const [deleting, setDeleting] = useState<EmployeeDocument | null>(null)
   const [historyType, setHistoryType] = useState<string | null>(null)
   const [manageTypes, setManageTypes] = useState(false)
+  const [composer, setComposer] = useState<{ start?: ComposerStart } | null>(null)
+  const [formatOpen, setFormatOpen] = useState(false)
+  const { data: templates = [] } = useTemplates()
   const { data: allDocs = [], isLoading: allLoading } = useAllEmployeeDocuments()
   const [category, setCategory] = useState('')
   const detailsRef = useRef<HTMLDivElement>(null)
@@ -126,9 +134,19 @@ export function DocumentsPage() {
         title="Doc Vault"
         description="Every employee's documents in one place: pick an employee, see what is on file and what is missing, upload new versions."
         actions={
-          <Button type="button" variant="outline" onClick={() => setManageTypes(true)}>
-            <Settings2 className="size-4" /> Manage types
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              data-testid="docvault-format"
+              onClick={() => setFormatOpen(true)}
+            >
+              <FileText className="size-4" /> Company format
+            </Button>
+            <Button type="button" variant="outline" onClick={() => setManageTypes(true)}>
+              <Settings2 className="size-4" /> Manage types
+            </Button>
+          </div>
         }
       />
 
@@ -295,6 +313,19 @@ export function DocumentsPage() {
                   <Upload className="size-4" /> Upload
                 </Button>
               </form>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                <span>Or make a letter or document on the company format:</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-testid="create-document"
+                  disabled={!employee}
+                  onClick={() => setComposer({})}
+                >
+                  <FilePen className="size-4" /> Create document
+                </Button>
+              </div>
 
               {latestDocuments.length > 0 && (
                 <div className="flex flex-wrap gap-1.5" data-testid="docs-category-filter">
@@ -404,6 +435,28 @@ export function DocumentsPage() {
                                   <History className="size-4" />
                                 </button>
                               )}
+                              {(d as GeneratedFields).content && (
+                                <button
+                                  data-testid="edit-document-content"
+                                  aria-label={`Edit the text of ${d.title}`}
+                                  title="Edit text (saves a new version)"
+                                  className="hover:text-brand-600 rounded p-1 text-slate-400"
+                                  onClick={() =>
+                                    setComposer({
+                                      start: {
+                                        title: d.title,
+                                        body: (d as GeneratedFields).content ?? '',
+                                        docType: d.doc_type,
+                                        refNo: (d as GeneratedFields).ref_no,
+                                        templateId: (d as GeneratedFields).template_id,
+                                        existing: true,
+                                      },
+                                    })
+                                  }
+                                >
+                                  <FilePen className="size-4" />
+                                </button>
+                              )}
                               <button
                                 data-testid="edit-document"
                                 aria-label={`Edit ${d.title}`}
@@ -437,6 +490,25 @@ export function DocumentsPage() {
           <JoiningChecklist employeeId={effectiveUser} />
         </div>
       </div>
+
+      {formatOpen && <DocumentFormatModal onClose={() => setFormatOpen(false)} />}
+      {composer && employee && (
+        <DocumentComposer
+          employee={employee}
+          templates={templates}
+          start={composer.start}
+          seed={{
+            full_name: employee.full_name ?? '',
+            employee_code: employee.employee_code ?? '',
+            email: employee.email ?? '',
+            phone: employee.phone ?? '',
+            date: formatDate(new Date().toISOString().slice(0, 10)),
+          }}
+          docTypes={documentTypes.filter((t) => t.is_active)}
+          canAttach
+          onClose={() => setComposer(null)}
+        />
+      )}
 
       {deleting && (
         <Modal

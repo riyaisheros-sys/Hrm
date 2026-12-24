@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CheckCircle2, FileText, Pencil, Plus, Tags, Trash2 } from 'lucide-react'
+import { CheckCircle2, FileText, Pencil, Plus, Settings2, Tags, Trash2 } from 'lucide-react'
 import {
   useAddEvent,
   useClearItem,
@@ -22,7 +22,10 @@ import { TemplateRowActions } from '@/features/onboarding/TemplateRowActions'
 import { useUsers } from '@/features/admin/users/hooks'
 import { useToast } from '@/components/ui/toast-context'
 import { FALLBACK_EXIT_STATUSES, useMasterOptions, type MasterOption } from '@/lib/masterOptions'
-import { generateLetterPdf } from '@/lib/pdfLetter'
+import { DocumentComposer, type ComposerStart } from '@/features/documents/DocumentComposer'
+import { DocumentFormatModal } from '@/features/documents/DocumentFormatModal'
+import { useDocumentFormat } from '@/features/documents/formatHooks'
+import { formatDate } from '@/lib/format'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Card, CardBody } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -81,30 +84,46 @@ export function LifecyclePage() {
   )
   const [exitTypesOpen, setExitTypesOpen] = useState(false)
 
-  function genFromTemplate(tpl: OnboardingTemplate) {
-    const body = tpl.body
-      .replaceAll('{{full_name}}', employee?.full_name || '')
-      .replaceAll('{{employee_code}}', employee?.employee_code || '')
-      .replaceAll('{{date}}', new Date().toLocaleDateString())
-      .replaceAll('{{last_working_date}}', resignation?.last_working_date ?? '—')
-    generateLetterPdf(
-      `${tpl.doc_type}-${(employee?.full_name || 'doc').replace(/\s+/g, '-').toLowerCase()}`,
-      tpl.title,
-      body.split('\n\n'),
-    )
+  const { data: docFormat } = useDocumentFormat()
+  const [composer, setComposer] = useState<{
+    templateId?: string
+    start?: ComposerStart
+  } | null>(null)
+  const [formatOpen, setFormatOpen] = useState(false)
+  const lastDay = resignation?.last_working_date ? formatDate(resignation.last_working_date) : '—'
+  const letterSeed: Record<string, string> = {
+    full_name: employee?.full_name ?? '',
+    employee_code: employee?.employee_code ?? '',
+    email: employee?.email ?? '',
+    phone: employee?.phone ?? '',
+    date: formatDate(new Date().toISOString().slice(0, 10)),
+    last_working_date: resignation?.last_working_date ? lastDay : '',
   }
 
+  function genFromTemplate(tpl: OnboardingTemplate) {
+    setComposer({ templateId: tpl.id })
+  }
+
+  /** Ready-made exit letters on the company format, editable before saving. */
   function genDoc(kind: 'Experience Letter' | 'Relieving Letter' | 'No-Due Certificate') {
-    generateLetterPdf(
-      `${kind.replace(/\s+/g, '-').toLowerCase()}-${employee?.full_name?.replace(/\s+/g, '-').toLowerCase()}`,
-      kind,
-      [
-        `This is to certify ${employee?.full_name}'s association with HRMS Demo Company.`,
-        `Last working day: ${resignation?.last_working_date ?? '—'}.`,
-        `We wish them the very best in their future endeavours.`,
-        `Human Resources`,
-      ],
-    )
+    const name = employee?.full_name || 'the employee'
+    const code = employee?.employee_code ? ` (Employee code ${employee.employee_code})` : ''
+    const company = docFormat?.company_name || 'the company'
+    const text: Record<typeof kind, { docType: string; body: string }> = {
+      'Experience Letter': {
+        docType: 'experience',
+        body: `To whom it may concern,\n\nThis is to certify that ${name}${code} was associated with ${company}. Their last working day was ${lastDay}.\n\nDuring their tenure we found them sincere and hardworking. We wish them the very best in their future endeavours.`,
+      },
+      'Relieving Letter': {
+        docType: 'relieving',
+        body: `Dear ${name},\n\nThis is to confirm that your resignation has been accepted and you are relieved from your duties at ${company} with effect from ${lastDay}.\n\nWe thank you for your contribution and wish you success in the future.`,
+      },
+      'No-Due Certificate': {
+        docType: 'no_due',
+        body: `This is to certify that ${name}${code} has no dues pending with ${company} as of ${lastDay}, and all company property issued to them has been returned.`,
+      },
+    }
+    setComposer({ start: { title: kind, body: text[kind].body, docType: text[kind].docType } })
   }
 
   return (
@@ -394,6 +413,14 @@ export function LifecyclePage() {
                   <Button
                     size="sm"
                     variant="outline"
+                    data-testid="exit-document-format"
+                    onClick={() => setFormatOpen(true)}
+                  >
+                    <Settings2 className="size-4" /> Company format
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
                     data-testid="new-exit-template"
                     onClick={() => setTplOpen(true)}
                   >
@@ -446,6 +473,19 @@ export function LifecyclePage() {
         />
       )}
       {exitTypesOpen && <LetterTypesModal stage="exit" onClose={() => setExitTypesOpen(false)} />}
+      {formatOpen && <DocumentFormatModal onClose={() => setFormatOpen(false)} />}
+      {composer && employee && (
+        <DocumentComposer
+          employee={employee}
+          templates={exitTemplates}
+          initialTemplateId={composer.templateId}
+          start={composer.start}
+          seed={letterSeed}
+          docTypes={exitDocTypes}
+          canAttach
+          onClose={() => setComposer(null)}
+        />
+      )}
       {editingEvent && (
         <EditEventModal event={editingEvent} onClose={() => setEditingEvent(null)} />
       )}
