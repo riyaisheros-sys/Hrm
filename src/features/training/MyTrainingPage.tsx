@@ -25,6 +25,7 @@ import { Label } from '@/components/ui/Label'
 import { Textarea } from '@/components/ui/Textarea'
 import { ModulePolicyLink } from '@/features/policy/PolicyParts'
 import { cn } from '@/lib/cn'
+import { Linkify } from '@/components/ui/Linkify'
 import { formatDate, formatDateTime } from '@/lib/format'
 
 type View = 'pending' | 'completed' | 'all'
@@ -194,14 +195,16 @@ function TrainingCard({
             {module?.objective && (
               <p>
                 <span className="block text-xs font-semibold text-slate-500">Objective</span>
-                <span className="whitespace-pre-wrap text-slate-700">{module.objective}</span>
+                <span className="whitespace-pre-wrap text-slate-700">
+                  <Linkify text={module.objective} />
+                </span>
               </p>
             )}
             {module?.expected_outcome && (
               <p>
                 <span className="block text-xs font-semibold text-slate-500">Expected outcome</span>
                 <span className="whitespace-pre-wrap text-slate-700">
-                  {module.expected_outcome}
+                  <Linkify text={module.expected_outcome} />
                 </span>
               </p>
             )}
@@ -209,7 +212,9 @@ function TrainingCard({
         )}
 
         {module?.body && (
-          <p className="text-sm whitespace-pre-wrap text-slate-600">{module.body}</p>
+          <p className="text-sm whitespace-pre-wrap text-slate-600">
+            <Linkify text={module.body} />
+          </p>
         )}
 
         {topics.length > 0 && (
@@ -244,7 +249,7 @@ function TrainingCard({
                   </label>
                   {t.content && (
                     <p className="mt-1 ml-6 text-sm whitespace-pre-wrap text-slate-600">
-                      {t.content}
+                      <Linkify text={t.content} />
                     </p>
                   )}
                   {t.video_url && (

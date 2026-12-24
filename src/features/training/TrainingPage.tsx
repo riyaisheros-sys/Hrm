@@ -43,6 +43,7 @@ import { Label } from '@/components/ui/Label'
 import { Select } from '@/components/ui/Select'
 import { Textarea } from '@/components/ui/Textarea'
 import { cn } from '@/lib/cn'
+import { Linkify } from '@/components/ui/Linkify'
 import { formatDate } from '@/lib/format'
 
 type Tab = 'modules' | 'monitor'
@@ -186,7 +187,7 @@ export function TrainingPage() {
                           Objective
                         </h3>
                         <p className="text-sm whitespace-pre-wrap text-slate-700">
-                          {selected.objective}
+                          <Linkify text={selected.objective} />
                         </p>
                       </div>
                     )}
@@ -196,7 +197,7 @@ export function TrainingPage() {
                           Expected outcome
                         </h3>
                         <p className="text-sm whitespace-pre-wrap text-slate-700">
-                          {selected.expected_outcome}
+                          <Linkify text={selected.expected_outcome} />
                         </p>
                       </div>
                     )}
@@ -204,7 +205,7 @@ export function TrainingPage() {
                 )}
 
                 <p className="text-sm whitespace-pre-wrap text-slate-700" data-testid="module-body">
-                  {selected.body || 'No overview yet.'}
+                  {selected.body ? <Linkify text={selected.body} /> : 'No overview yet.'}
                 </p>
 
                 <TopicsBlock moduleId={selected.id} />
@@ -378,7 +379,9 @@ function TopicsBlock({ moduleId }: { moduleId: string }) {
                 </div>
               </div>
               {t.content && (
-                <p className="mt-1 text-sm whitespace-pre-wrap text-slate-600">{t.content}</p>
+                <p className="mt-1 text-sm whitespace-pre-wrap text-slate-600">
+                  <Linkify text={t.content} />
+                </p>
               )}
               {t.video_url && (
                 <div className="mt-1">

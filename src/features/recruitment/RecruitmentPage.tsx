@@ -46,6 +46,7 @@ import { Table, Tbody, Td, Th, Thead } from '@/components/ui/Table'
 import { Pagination } from '@/components/ui/Pagination'
 import { usePagination } from '@/lib/usePagination'
 import { cn } from '@/lib/cn'
+import { FALLBACK_RECRUITMENT_SOURCES, useMasterOptions } from '@/lib/masterOptions'
 
 const STATUSES = ['applied', 'interview', 'selected', 'rejected', 'joined']
 const STATUS_TONE: Record<string, 'slate' | 'blue' | 'green' | 'red' | 'amber'> = {
@@ -66,16 +67,6 @@ const EMPLOYMENT_TYPES = [
   { value: 'contract', label: 'Contract' },
   { value: 'internship', label: 'Internship' },
 ]
-const SOURCES = [
-  'Job portal',
-  'LinkedIn',
-  'Referral',
-  'Company website',
-  'Walk-in',
-  'Consultancy',
-  'Campus',
-  'Other',
-]
 const label = (v: string) => v.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
 const inr = (v: unknown) =>
   v == null || v === '' ? '—' : `₹${Math.round(Number(v)).toLocaleString('en-IN')}`
@@ -83,6 +74,7 @@ const inr = (v: unknown) =>
 const field = <T,>(row: object, key: string) => (row as Record<string, T | undefined>)[key]
 
 export function RecruitmentPage() {
+  const sources = useMasterOptions('recruitment_sources', FALLBACK_RECRUITMENT_SOURCES)
   const { hasPermission } = useProfile()
   const canManage = hasPermission('recruitment.manage')
   const { data: openings = [] } = useOpenings()
@@ -311,7 +303,9 @@ export function RecruitmentPage() {
                         ? `${field<number>(c, 'notice_period_days')} days`
                         : '—'}
                     </Td>
-                    <Td className="text-slate-600">{field<string>(c, 'source') || '—'}</Td>
+                    <Td className="text-slate-600">
+                      {field<string>(c, 'source') ? sources.labelOf(field<string>(c, 'source')) : '—'}
+                    </Td>
                     <Td>
                       <Badge tone={STATUS_TONE[c.status] ?? 'slate'} data-testid="candidate-status">
                         {label(c.status)}
@@ -667,6 +661,7 @@ function CandidateModal({
   onClose: () => void
 }) {
   const add = useAddCandidate()
+  const sources = useMasterOptions('recruitment_sources', FALLBACK_RECRUITMENT_SOURCES)
   const saveDetails = useSaveCandidateDetails()
   const upload = useUploadCandidateDocument()
   const toast = useToast()
@@ -682,7 +677,14 @@ function CandidateModal({
   const [expectedCtc, setExpectedCtc] = useState(s('expected_ctc'))
   const [notice, setNotice] = useState(s('notice_period_days'))
   const [location, setLocation] = useState(s('location'))
-  const [source, setSource] = useState(s('source'))
+  // Sources saved before the master held the name ("LinkedIn"): use its code.
+  const [source, setSource] = useState(() => {
+    const saved = s('source')
+    return (
+      FALLBACK_RECRUITMENT_SOURCES.find((o) => o.name.toLowerCase() === saved.toLowerCase())
+        ?.code ?? saved
+    )
+  })
   const [referredBy, setReferredBy] = useState(s('referred_by'))
   const [skills, setSkills] = useState(s('skills'))
   const [notes, setNotes] = useState(s('notes'))
@@ -818,11 +820,14 @@ function CandidateModal({
               onChange={(e) => setSource(e.target.value)}
             >
               <option value="">—</option>
-              {SOURCES.map((src) => (
-                <option key={src} value={src}>
-                  {src}
+              {sources.options.map((src) => (
+                <option key={src.code} value={src.code}>
+                  {src.name}
                 </option>
               ))}
+              {source && !sources.options.some((o) => o.code === source) && (
+                <option value={source}>{sources.labelOf(source)}</option>
+              )}
             </Select>
           </div>
           <div>

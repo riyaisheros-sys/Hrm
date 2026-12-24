@@ -12,6 +12,8 @@ export type ModuleMaster =
   | 'expense_categories'
   | 'exit_statuses'
   | 'training_categories'
+  | 'recruitment_sources'
+  | 'asset_conditions'
 
 export interface MasterOption {
   code: string
@@ -54,6 +56,26 @@ export const FALLBACK_TRAINING_CATEGORIES: MasterOption[] = [
   { code: 'compliance', name: 'Compliance' },
   { code: 'product', name: 'Product' },
   { code: 'safety', name: 'Safety' },
+]
+
+export const FALLBACK_RECRUITMENT_SOURCES: MasterOption[] = [
+  { code: 'job_portal', name: 'Job portal' },
+  { code: 'linkedin', name: 'LinkedIn' },
+  { code: 'referral', name: 'Referral' },
+  { code: 'company_website', name: 'Company website' },
+  { code: 'walk_in', name: 'Walk-in' },
+  { code: 'consultancy', name: 'Consultancy' },
+  { code: 'campus', name: 'Campus' },
+  { code: 'other', name: 'Other' },
+]
+
+export const FALLBACK_ASSET_CONDITIONS: MasterOption[] = [
+  { code: 'good', name: 'Good' },
+  { code: 'fair', name: 'Fair' },
+  { code: 'poor', name: 'Poor' },
+  { code: 'damaged', name: 'Damaged' },
+  { code: 'under_repair', name: 'Under repair' },
+  { code: 'lost', name: 'Lost' },
 ]
 
 const humanize = (code: string) => code.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())

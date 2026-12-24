@@ -16,6 +16,8 @@ export type MasterKind =
   | 'expense_categories'
   | 'exit_statuses'
   | 'training_categories'
+  | 'recruitment_sources'
+  | 'asset_conditions'
 
 /** Masters whose rows also carry a stable `code` (what modules store). */
 const CODED: MasterKind[] = [
@@ -28,6 +30,8 @@ const CODED: MasterKind[] = [
   'expense_categories',
   'exit_statuses',
   'training_categories',
+  'recruitment_sources',
+  'asset_conditions',
 ]
 
 // Every master shares one row shape (id, name, code?, is_active, sort_order).

@@ -1,4 +1,4 @@
-import { FALLBACK_ASSET_TYPES, useMasterOptions } from '@/lib/masterOptions'
+import { FALLBACK_ASSET_TYPES, useMasterOptions, FALLBACK_ASSET_CONDITIONS } from '@/lib/masterOptions'
 import { useMemo, useState } from 'react'
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import {
@@ -29,18 +29,6 @@ import { usePagination } from '@/lib/usePagination'
 import { SortFilterTh } from '@/components/ui/SortFilterTh'
 import { useTableControls } from '@/lib/useTableControls'
 import { EmptyState } from '@/components/ui/EmptyState'
-
-// Asset condition is a free-text column (default 'good'); these are the presets offered.
-const ASSET_CONDITIONS = [
-  { code: 'good', name: 'Good' },
-  { code: 'fair', name: 'Fair' },
-  { code: 'poor', name: 'Poor' },
-  { code: 'damaged', name: 'Damaged' },
-  { code: 'under_repair', name: 'Under repair' },
-  { code: 'lost', name: 'Lost' },
-]
-const conditionLabel = (code: string) =>
-  ASSET_CONDITIONS.find((c) => c.code === code)?.name ?? code.replace(/_/g, ' ')
 
 export function AssetsPage() {
   const assetTypes = useMasterOptions('asset_types', FALLBACK_ASSET_TYPES)
@@ -210,6 +198,7 @@ function AssetFormModal({ existing, onClose }: { existing: Asset | null; onClose
   const [serial, setSerial] = useState(existing?.serial ?? '')
   const [batchNo, setBatchNo] = useState(existing?.batch_no ?? '')
   const [condition, setCondition] = useState(existing?.condition ?? 'good')
+  const conditions = useMasterOptions('asset_conditions', FALLBACK_ASSET_CONDITIONS)
   const pending = create.isPending || update.isPending
   return (
     <Modal
@@ -245,9 +234,9 @@ function AssetFormModal({ existing, onClose }: { existing: Asset | null; onClose
             <div>
               <Label htmlFor="as-condition">Condition</Label>
               <Select id="as-condition" data-testid="asset-condition" value={condition} onChange={(e) => setCondition(e.target.value)}>
-                {ASSET_CONDITIONS.map((c) => (<option key={c.code} value={c.code}>{c.name}</option>))}
-                {!ASSET_CONDITIONS.some((c) => c.code === existing.condition) && (
-                  <option value={existing.condition}>{conditionLabel(existing.condition)}</option>
+                {conditions.options.map((c) => (<option key={c.code} value={c.code}>{c.name}</option>))}
+                {!conditions.options.some((c) => c.code === existing.condition) && (
+                  <option value={existing.condition}>{conditions.labelOf(existing.condition)}</option>
                 )}
               </Select>
             </div>
@@ -279,6 +268,7 @@ function AssetFormModal({ existing, onClose }: { existing: Asset | null; onClose
 }
 
 function AssetModal({ asset, onClose, onEdit }: { asset: Asset; onClose: () => void; onEdit: () => void }) {
+  const conditions = useMasterOptions('asset_conditions', FALLBACK_ASSET_CONDITIONS)
   const { data: users = [] } = useUsers()
   const { data: history = [] } = useAssetAssignments(asset.id)
   const assign = useAssignAsset()
@@ -300,7 +290,7 @@ function AssetModal({ asset, onClose, onEdit }: { asset: Asset; onClose: () => v
           <span>Type: <span className="font-medium text-slate-700">{assetTypes.labelOf(asset.asset_type)}</span></span>
           <span>Serial no: <span className="font-mono font-medium text-slate-700">{asset.serial || '—'}</span></span>
           <span>Batch no: <span className="font-mono font-medium text-slate-700">{asset.batch_no || '—'}</span></span>
-          <span>Condition: <span className="font-medium text-slate-700" data-testid="asset-condition-value">{conditionLabel(asset.condition)}</span></span>
+          <span>Condition: <span className="font-medium text-slate-700" data-testid="asset-condition-value">{conditions.labelOf(asset.condition)}</span></span>
         </div>
         <p className="text-sm" data-testid="current-holder">
           Current holder: <strong>{current?.assignee?.full_name ?? 'Unassigned'}</strong>

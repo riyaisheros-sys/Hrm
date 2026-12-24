@@ -212,9 +212,16 @@ const KINDS: Array<SimpleMaster | LinkedMaster> = [
   // Recruitment
   { kind: 'linked', module: 'Recruitment', label: 'Job Openings', href: '/admin/recruitment' },
   { kind: 'linked', module: 'Recruitment', label: 'Candidates', href: '/admin/recruitment' },
+  {
+    kind: 'simple',
+    value: 'recruitment_sources',
+    label: 'Recruitment Sources',
+    module: 'Recruitment',
+  },
 
   // Assets
   { kind: 'simple', value: 'asset_types', label: 'Asset Types', module: 'Assets' },
+  { kind: 'simple', value: 'asset_conditions', label: 'Asset Conditions', module: 'Assets' },
   {
     kind: 'linked',
     module: 'Assets',
