@@ -45,10 +45,11 @@ import { useSidebarPreferences } from './sidebar-preferences'
 import { NewVersionBanner } from './NewVersionBanner'
 import {
   groupForNav,
+  sectionOf,
+  sectionsFor,
   isMastersOnlyRoute,
   MASTERS_ONLY_NAV,
   MASTERS_PERMISSION,
-  sidebarGroupsFor,
 } from './sidebar-groups'
 import { useEmployeeSidebarPolicy } from '@/features/admin/employee-panel/hooks'
 import { NotificationsBell } from '@/features/notifications/NotificationsBell'
@@ -354,9 +355,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
         </div>
         <nav className="flex-1 space-y-3 overflow-y-auto p-3" data-testid={`nav-${mode}`}>
-          {sidebarGroupsFor(mode).map((group) => {
+          {sectionsFor(mode, preferences).map((group) => {
             const groupItems = items.filter(
-              (item) => groupForNav(mode, item.testid) === group.id,
+              (item) => sectionOf(mode, preferences, item.testid) === group.id,
             )
             if (groupItems.length === 0) return null
             // Home (Dashboard) stays always visible — only Entries/Reports are

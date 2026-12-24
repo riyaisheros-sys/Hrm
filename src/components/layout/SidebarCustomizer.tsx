@@ -7,15 +7,19 @@ import {
   EyeOff,
   GripVertical,
   PanelLeftClose,
+  Pencil,
+  Plus,
+  Trash2,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import {
   moveSidebarItem,
   moveSidebarItemBy,
+  newSectionId,
   normalizeSidebarPreferences,
   type SidebarPreferences,
 } from './sidebar-preferences'
-import { sidebarGroupsFor } from './sidebar-groups'
+import { sectionOf, sectionsFor } from './sidebar-groups'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
@@ -54,24 +58,53 @@ export function SidebarCustomizer({
   const [dragging, setDragging] = useState<string | null>(null)
 
   const byId = useMemo(() => new Map(items.map((item) => [item.id, item])), [items])
-  const ordered = draft.order
-    .map((id) => byId.get(id))
-    .filter(Boolean) as CustomizableSidebarItem[]
+  const ordered = draft.order.map((id) => byId.get(id)).filter(Boolean) as CustomizableSidebarItem[]
   const hidden = new Set(draft.hidden)
   const groupsCollapsed = new Set(draft.collapsedGroups)
 
-  const groups = useMemo(() => {
-    const defs = [...sidebarGroupsFor(mode), { id: 'other', label: 'Other' }]
-    const map = new Map<string, CustomizableSidebarItem[]>()
-    for (const item of ordered) {
-      const key = item.group ?? 'other'
-      if (!map.has(key)) map.set(key, [])
-      map.get(key)!.push(item)
-    }
-    return defs
-      .map((def) => ({ ...def, items: map.get(def.id) ?? [] }))
-      .filter((group) => group.items.length > 0)
-  }, [ordered, mode])
+  const sectionDefs = sectionsFor(mode, draft)
+  const groupOfItem = (id: string) => sectionOf(mode, draft, id)
+  const groups = sectionDefs
+    .map((def) => ({
+      ...def,
+      custom: def.id.startsWith('sec_'),
+      items: ordered.filter((item) => groupOfItem(item.id) === def.id),
+    }))
+    // Own sections show even when empty, so tabs can be moved into them.
+    .filter((group) => group.items.length > 0 || group.custom)
+  const [newSection, setNewSection] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState<{ id: string; label: string } | null>(null)
+
+  function moveToSection(id: string, sectionId: string) {
+    setDraft((current) => {
+      const itemGroups = { ...current.itemGroups }
+      const usual = items.find((i) => i.id === id)?.group
+      if (sectionId === usual) delete itemGroups[id]
+      else itemGroups[id] = sectionId
+      return { ...current, itemGroups }
+    })
+  }
+
+  function addSection() {
+    const label = (newSection ?? '').trim().slice(0, 40)
+    if (!label) return
+    setDraft((current) => ({
+      ...current,
+      sections: [...current.sections, { id: newSectionId(), label }],
+    }))
+    setNewSection(null)
+  }
+
+  function removeSection(sectionId: string) {
+    setDraft((current) => ({
+      ...current,
+      sections: current.sections.filter((x) => x.id !== sectionId),
+      itemGroups: Object.fromEntries(
+        Object.entries(current.itemGroups).filter(([, g]) => g !== sectionId),
+      ),
+      collapsedGroups: current.collapsedGroups.filter((g) => g !== sectionId),
+    }))
+  }
 
   function toggle(id: string) {
     setDraft((current) => ({
@@ -125,7 +158,8 @@ export function SidebarCustomizer({
             <div>
               <h3 className="text-sm font-semibold text-slate-900">Modules</h3>
               <p className="text-xs text-slate-500">
-                Drag inside a section to reorder, click a group header to collapse it in the sidebar.
+                Drag to reorder or into another section, or pick a section for a tab. Click a
+                section header to collapse it in the sidebar.
               </p>
             </div>
             <button
@@ -149,22 +183,90 @@ export function SidebarCustomizer({
                 <section
                   key={group.id}
                   data-testid={`sidebar-customizer-group-${group.id}`}
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={() => {
+                    // Dropped on the section itself (not on a tab): move it here.
+                    if (dragging && groupOfItem(dragging) !== group.id)
+                      moveToSection(dragging, group.id)
+                    setDragging(null)
+                  }}
                 >
-                  <button
-                    type="button"
-                    aria-expanded={!groupCollapsed}
-                    data-testid={`sidebar-customizer-group-toggle-${group.id}`}
-                    onClick={() => toggleGroup(group.id)}
-                    className="flex w-full items-center justify-between rounded-md px-1 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500 hover:text-slate-700"
-                  >
-                    <span>{group.label}</span>
-                    <ChevronDown
-                      className={cn(
-                        'size-3.5 transition-transform',
-                        groupCollapsed && '-rotate-90',
-                      )}
-                    />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    {renaming?.id === group.id ? (
+                      <form
+                        className="flex flex-1 items-center gap-1 pb-1"
+                        onSubmit={(event) => {
+                          event.preventDefault()
+                          const label = renaming.label.trim().slice(0, 40)
+                          if (label)
+                            setDraft((current) => ({
+                              ...current,
+                              sections: current.sections.map((x) =>
+                                x.id === group.id ? { ...x, label } : x,
+                              ),
+                            }))
+                          setRenaming(null)
+                        }}
+                      >
+                        <input
+                          autoFocus
+                          data-testid="sidebar-section-rename-input"
+                          className="h-7 flex-1 rounded border border-slate-300 px-2 text-xs"
+                          value={renaming.label}
+                          onChange={(event) =>
+                            setRenaming({ id: group.id, label: event.target.value })
+                          }
+                        />
+                        <Button size="sm" type="submit">
+                          Save
+                        </Button>
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-expanded={!groupCollapsed}
+                        data-testid={`sidebar-customizer-group-toggle-${group.id}`}
+                        onClick={() => toggleGroup(group.id)}
+                        className="flex flex-1 items-center justify-between rounded-md px-1 pb-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase hover:text-slate-700"
+                      >
+                        <span>{group.label}</span>
+                        <ChevronDown
+                          className={cn(
+                            'size-3.5 transition-transform',
+                            groupCollapsed && '-rotate-90',
+                          )}
+                        />
+                      </button>
+                    )}
+                    {group.custom && renaming?.id !== group.id && (
+                      <>
+                        <button
+                          type="button"
+                          aria-label={`Rename section ${group.label}`}
+                          data-testid="sidebar-section-rename"
+                          className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                          onClick={() => setRenaming({ id: group.id, label: group.label })}
+                        >
+                          <Pencil className="size-3" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete section ${group.label}`}
+                          data-testid="sidebar-section-delete"
+                          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                          onClick={() => removeSection(group.id)}
+                        >
+                          <Trash2 className="size-3" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  {group.items.length === 0 && (
+                    <p className="rounded-lg border border-dashed border-slate-300 px-2 py-3 text-center text-xs text-slate-400">
+                      Drag tabs here or pick this section on a tab. Deleting the section puts its
+                      tabs back.
+                    </p>
+                  )}
                   {!groupCollapsed && (
                     <ul className="space-y-1">
                       {group.items.map((item) => {
@@ -178,15 +280,15 @@ export function SidebarCustomizer({
                             onDragStart={() => setDragging(item.id)}
                             onDragEnd={() => setDragging(null)}
                             onDragOver={(event) => event.preventDefault()}
-                            onDrop={() => {
+                            onDrop={(event) => {
+                              event.stopPropagation()
                               if (dragging) {
+                                // Dropped on a tab in another section: it moves there too.
+                                if (groupOfItem(dragging) !== group.id)
+                                  moveToSection(dragging, group.id)
                                 setDraft((current) => ({
                                   ...current,
-                                  order: moveSidebarItem(
-                                    current.order,
-                                    dragging,
-                                    item.id,
-                                  ),
+                                  order: moveSidebarItem(current.order, dragging, item.id),
                                 }))
                               }
                               setDragging(null)
@@ -208,6 +310,19 @@ export function SidebarCustomizer({
                             <span className="min-w-0 flex-1 truncate text-sm text-slate-800">
                               {item.label}
                             </span>
+                            <select
+                              aria-label={`Section for ${item.label}`}
+                              data-testid={`sidebar-move-${item.id}`}
+                              value={group.id}
+                              onChange={(event) => moveToSection(item.id, event.target.value)}
+                              className="h-7 max-w-28 rounded border border-slate-200 bg-white px-1 text-xs text-slate-600"
+                            >
+                              {sectionDefs.map((def) => (
+                                <option key={def.id} value={def.id}>
+                                  {def.label}
+                                </option>
+                              ))}
+                            </select>
                             <button
                               type="button"
                               aria-label={`Move ${item.label} up`}
@@ -246,7 +361,11 @@ export function SidebarCustomizer({
                                 isHidden ? 'text-slate-400' : 'text-brand-600',
                               )}
                             >
-                              {isHidden ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                              {isHidden ? (
+                                <EyeOff className="size-4" />
+                              ) : (
+                                <Eye className="size-4" />
+                              )}
                             </button>
                           </li>
                         )
@@ -256,6 +375,43 @@ export function SidebarCustomizer({
                 </section>
               )
             })}
+          </div>
+          <div className="mt-2">
+            {newSection === null ? (
+              <button
+                type="button"
+                data-testid="sidebar-new-section"
+                className="text-brand-600 text-xs font-medium hover:underline"
+                onClick={() => setNewSection('')}
+              >
+                <Plus className="mr-1 inline size-3.5" />
+                New section
+              </button>
+            ) : (
+              <form
+                className="flex items-center gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  addSection()
+                }}
+              >
+                <input
+                  autoFocus
+                  data-testid="sidebar-new-section-input"
+                  placeholder="Section name, e.g. HR"
+                  maxLength={40}
+                  className="h-8 flex-1 rounded-lg border border-slate-300 px-2 text-sm"
+                  value={newSection}
+                  onChange={(event) => setNewSection(event.target.value)}
+                />
+                <Button size="sm" type="submit" data-testid="sidebar-new-section-add">
+                  Add
+                </Button>
+                <Button size="sm" type="button" variant="ghost" onClick={() => setNewSection(null)}>
+                  Cancel
+                </Button>
+              </form>
+            )}
           </div>
         </div>
 
@@ -276,7 +432,7 @@ export function SidebarCustomizer({
                 sorted.sort((a, b) => {
                   // Dashboard-equivalents come first (they usually sit in the
                   // 'home' group — keep that stable at the very top).
-                  if ((a.group ?? 'other') !== (b.group ?? 'other')) return 0
+                  if (groupOfItem(a.id) !== groupOfItem(b.id)) return 0
                   return a.label.localeCompare(b.label)
                 })
                 setDraft((current) => ({
@@ -298,6 +454,8 @@ export function SidebarCustomizer({
                   hidden: [],
                   collapsed: false,
                   collapsedGroups: [],
+                  itemGroups: {},
+                  sections: [],
                 })
               }
             >

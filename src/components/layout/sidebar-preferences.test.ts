@@ -18,7 +18,27 @@ describe('sidebar preferences', () => {
       hidden: ['leave'],
       collapsed: true,
       collapsedGroups: [],
+      itemGroups: {},
+      sections: [],
     })
+  })
+
+  it('keeps tabs moved to a section and drops moves into deleted sections', () => {
+    const prefs = normalizeSidebarPreferences(['dashboard', 'tasks', 'leave'], {
+      itemGroups: {
+        tasks: 'reports',
+        leave: 'sec_gone12345',
+        removed: 'reports',
+        dashboard: 'sec_hr12345',
+      },
+      sections: [
+        { id: 'sec_hr12345', label: '  HR  ' },
+        { id: 'bad id', label: 'Nope' },
+        { id: 'sec_empty1234', label: '' },
+      ],
+    })
+    expect(prefs.sections).toEqual([{ id: 'sec_hr12345', label: 'HR' }])
+    expect(prefs.itemGroups).toEqual({ tasks: 'reports', dashboard: 'sec_hr12345' })
   })
 
   it('moves an item by drag target or one keyboard step', () => {

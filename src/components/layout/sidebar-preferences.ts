@@ -10,13 +10,28 @@ export interface SidebarPreferences {
   collapsed: boolean
   /** Group ids the user has collapsed in the sidebar. */
   collapsedGroups: string[]
+  /** Tabs moved to another section: tab id → section id. */
+  itemGroups: Record<string, string>
+  /** The user's own named sections (ids start with `sec_`). */
+  sections: SidebarSection[]
 }
+
+export interface SidebarSection {
+  id: string
+  label: string
+}
+
+const SECTION_ID = /^sec_[a-z0-9]{4,20}$/
+
+export const newSectionId = () => `sec_${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`
 
 const defaults = (ids: string[]): SidebarPreferences => ({
   order: ids,
   hidden: [],
   collapsed: false,
   collapsedGroups: [],
+  itemGroups: {},
+  sections: [],
 })
 
 export function normalizeSidebarPreferences(
@@ -37,8 +52,33 @@ export function normalizeSidebarPreferences(
   const hidden = [...new Set(Array.isArray(value?.hidden) ? value.hidden : [])].filter((id) =>
     valid.has(id),
   )
-  const collapsedGroups = Array.isArray(value?.collapsedGroups) ? [...new Set(value!.collapsedGroups)] : []
-  return { order, hidden, collapsed: value?.collapsed === true, collapsedGroups }
+  const collapsedGroups = Array.isArray(value?.collapsedGroups)
+    ? [...new Set(value!.collapsedGroups)]
+    : []
+  const sections: SidebarSection[] = []
+  for (const sec of Array.isArray(value?.sections) ? value.sections : []) {
+    const label = typeof sec?.label === 'string' ? sec.label.trim().slice(0, 40) : ''
+    if (sec && SECTION_ID.test(sec.id) && label && !sections.some((x) => x.id === sec.id))
+      sections.push({ id: sec.id, label })
+  }
+  const sectionIds = new Set(sections.map((x) => x.id))
+  const itemGroups: Record<string, string> = {}
+  const rawGroups =
+    value?.itemGroups && typeof value.itemGroups === 'object' ? value.itemGroups : {}
+  for (const [id, group] of Object.entries(rawGroups)) {
+    if (!valid.has(id) || typeof group !== 'string') continue
+    // A tab in a deleted section goes back to its usual place.
+    if (group.startsWith('sec_') && !sectionIds.has(group)) continue
+    itemGroups[id] = group
+  }
+  return {
+    order,
+    hidden,
+    collapsed: value?.collapsed === true,
+    collapsedGroups,
+    itemGroups,
+    sections,
+  }
 }
 
 export function moveSidebarItem(order: string[], sourceId: string, targetId: string): string[] {
@@ -94,7 +134,7 @@ export function useSidebarPreferences(mode: SidebarMode, ids: string[]) {
       const local = readLocal(userId, mode)
       const { data, error } = await supabase
         .from('sidebar_preferences')
-        .select('item_order,hidden_items,collapsed,collapsed_groups')
+        .select('*')
         .eq('user_id', userId)
         .eq('view_mode', mode)
         .maybeSingle()
@@ -103,8 +143,17 @@ export function useSidebarPreferences(mode: SidebarMode, ids: string[]) {
         console.warn('Could not load cloud sidebar preferences; using this device.', error.message)
         return normalizeSidebarPreferences(ids, local)
       }
+      // item_groups / custom_sections are newer than the generated types.
+      const extra = data as { item_groups?: unknown; custom_sections?: unknown } | null
       const remote = data
-        ? { order: data.item_order, hidden: data.hidden_items, collapsed: data.collapsed, collapsedGroups: data.collapsed_groups ?? [] }
+        ? {
+            order: data.item_order,
+            hidden: data.hidden_items,
+            collapsed: data.collapsed,
+            collapsedGroups: data.collapsed_groups ?? [],
+            itemGroups: (extra?.item_groups ?? local?.itemGroups ?? {}) as Record<string, string>,
+            sections: (extra?.custom_sections ?? local?.sections ?? []) as SidebarSection[],
+          }
         : local
       const normalized = normalizeSidebarPreferences(ids, remote)
       writeLocal(userId, mode, normalized)
@@ -117,17 +166,27 @@ export function useSidebarPreferences(mode: SidebarMode, ids: string[]) {
     mutationFn: async (value: SidebarPreferences) => {
       const normalized = normalizeSidebarPreferences(ids, value)
       writeLocal(userId, mode, normalized)
-      const { error } = await supabase.from('sidebar_preferences').upsert(
+      const row = {
+        user_id: userId,
+        view_mode: mode,
+        item_order: normalized.order,
+        hidden_items: normalized.hidden,
+        collapsed: normalized.collapsed,
+        collapsed_groups: normalized.collapsedGroups,
+      }
+      let { error } = await supabase.from('sidebar_preferences').upsert(
         {
-          user_id: userId,
-          view_mode: mode,
-          item_order: normalized.order,
-          hidden_items: normalized.hidden,
-          collapsed: normalized.collapsed,
-          collapsed_groups: normalized.collapsedGroups,
-        },
+          ...row,
+          item_groups: normalized.itemGroups,
+          custom_sections: normalized.sections,
+        } as typeof row,
         { onConflict: 'user_id,view_mode' },
       )
+      // Before the sections update is on the database, keep the rest synced.
+      if (error && /item_groups|custom_sections/.test(error.message))
+        ({ error } = await supabase
+          .from('sidebar_preferences')
+          .upsert(row, { onConflict: 'user_id,view_mode' }))
       return { value: normalized, synced: !error, error: error?.message }
     },
     onSuccess: ({ value }) => qc.setQueryData(key, value),

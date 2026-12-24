@@ -113,3 +113,22 @@ export function groupForNav(mode: 'admin' | 'employee', testid: string): string 
 export function sidebarGroupsFor(mode: 'admin' | 'employee'): SidebarGroupDef[] {
   return mode === 'admin' ? ADMIN_SIDEBAR_GROUPS : EMPLOYEE_SIDEBAR_GROUPS
 }
+
+/** Built-in sections plus the user's own, in display order. */
+export function sectionsFor(
+  mode: 'admin' | 'employee',
+  prefs: { sections: SidebarGroupDef[] },
+): SidebarGroupDef[] {
+  return [...sidebarGroupsFor(mode), ...prefs.sections]
+}
+
+/** The section a tab shows in: the user's choice, else its usual place. */
+export function sectionOf(
+  mode: 'admin' | 'employee',
+  prefs: { itemGroups: Record<string, string>; sections: SidebarGroupDef[] },
+  testid: string,
+): string {
+  const chosen = prefs.itemGroups[testid]
+  if (chosen && sectionsFor(mode, prefs).some((s) => s.id === chosen)) return chosen
+  return groupForNav(mode, testid)
+}
