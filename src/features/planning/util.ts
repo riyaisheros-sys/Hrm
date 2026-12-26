@@ -58,3 +58,72 @@ export function nextDay(date: string): string {
   d.setUTCDate(d.getUTCDate() + 1)
   return d.toISOString().slice(0, 10)
 }
+
+// The setting stores hundredths of an hour. Round before converting to whole minutes.
+export function minimumMinutes(hours: number) {
+  return Math.ceil((Math.round(hours * 100) * 60) / 100)
+}
+
+type TimedSlot = { start_time: string | null; end_time: string | null }
+
+function minutes(time: string) {
+  const [hour, minute] = time.split(':').map(Number)
+  return hour * 60 + minute
+}
+
+export function dayTimeline<T extends TimedSlot>(slots: T[]) {
+  const ordered = [...slots].sort((a, b) => (a.start_time ?? '').localeCompare(b.start_time ?? ''))
+  const rows: ({ slot: T } | { start: string; end: string; duration: number })[] = []
+  let until = ''
+  let planned = 0
+  let breaks = 0
+  for (const slot of ordered) {
+    const start = slot.start_time?.slice(0, 5)
+    const end = slot.end_time?.slice(0, 5)
+    if (start && end && end > start) {
+      if (until && start > until) {
+        const duration = minutes(start) - minutes(until)
+        rows.push({ start: until, end: start, duration })
+        breaks += duration
+      }
+      if (end > until) {
+        planned += minutes(end) - minutes(start > until ? start : until)
+        until = end
+      }
+    }
+    rows.push({ slot })
+  }
+  return { rows, planned, breaks }
+}
+
+// Prefer the next free interval. After hours, offer the first unfinished gap.
+export function nextSlot(
+  slots: TimedSlot[],
+  dayStart: string,
+  dayEnd: string,
+  hours: number,
+  now?: string,
+) {
+  function find(from: string, limit: string) {
+    let start = from
+    for (const { start_time, end_time } of [...slots].sort((a, b) =>
+      (a.start_time ?? '').localeCompare(b.start_time ?? ''),
+    )) {
+      const a = start_time?.slice(0, 5),
+        b = end_time?.slice(0, 5)
+      if (!a || !b || b <= a || b <= start) continue
+      if (a > start) {
+        if (a < limit) limit = a
+        break
+      }
+      start = b
+    }
+    if (start >= limit) return null
+    const end = addHours(start, hours)
+    return { start, end: end < limit ? end : limit }
+  }
+  const from = now && now > dayStart ? now : dayStart
+  return (
+    find(from, dayEnd) ?? find(dayStart, dayEnd) ?? find(from, '23:59') ?? find('00:00', '23:59')
+  )
+}

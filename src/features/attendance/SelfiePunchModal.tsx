@@ -15,7 +15,7 @@ const REASON_TEXT: Record<string, string> = {
   not_punched_in: 'You need to punch in first.',
   ip_not_allowed: 'Your network is not allowed for attendance.',
   previous_day_planning_incomplete:
-    'Punching is locked: your last worked day isn’t fully planned. Cover all its working hours with slots, or ask an admin to unlock.',
+    'Punching is locked: your last worked day isn’t fully planned. Complete the required planning hours, or ask an admin to unlock.',
 }
 
 /** Longest side of the stored selfie; small enough to upload fast on a weak connection. */

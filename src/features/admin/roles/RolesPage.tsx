@@ -73,21 +73,36 @@ export function RolesPage() {
   )
   const setFieldAccess = useSetRoleFieldAccess()
 
+  const [roleSearch, setRoleSearch] = useState('')
+  const [permissionSearch, setPermissionSearch] = useState('')
+  const [enabledOnly, setEnabledOnly] = useState(false)
+  const [showFields, setShowFields] = useState(false)
+  const visibleRoles = roles.filter((r) =>
+    r.name.toLowerCase().includes(roleSearch.trim().toLowerCase()),
+  )
   const grouped = useMemo(() => {
     const map = new Map<string, Permission[]>()
     for (const p of permissions) {
+      if (enabledOnly && !enabledPerms?.has(p.id)) continue
+      if (
+        ![p.key, p.category, p.description]
+          .join(' ')
+          .toLowerCase()
+          .includes(permissionSearch.trim().toLowerCase())
+      )
+        continue
       const arr = map.get(p.category) ?? []
       arr.push(p)
       map.set(p.category, arr)
     }
     return [...map.entries()]
-  }, [permissions])
+  }, [permissions, enabledOnly, enabledPerms, permissionSearch])
 
   return (
     <div data-testid="roles-page">
       <PageHeader
-        title="Organization Roles & Permissions"
-        description="Create unlimited permission-based roles. Assign capabilities per role."
+        title="Organization Roles & Access"
+        description="Select a role to manage module permissions and field visibility. Changes save immediately."
         actions={
           canManage && (
             <Button data-testid="new-role-button" onClick={() => setModalOpen(true)}>
@@ -97,24 +112,38 @@ export function RolesPage() {
         }
       />
 
-      <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
+      <div className="grid items-start gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
         <Card>
           <CardBody className="space-y-1">
             {isLoading && <p className="text-sm text-slate-500">Loading…</p>}
-            {roles.map((r) => (
-              <button
-                key={r.id}
-                data-testid={`role-item-${r.slug}`}
-                onClick={() => setSelectedId(r.id)}
-                className={cn(
-                  'flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm',
-                  selected?.id === r.id ? 'bg-brand-50 text-brand-800' : 'hover:bg-slate-100',
-                )}
-              >
-                <span className="font-medium">{r.name}</span>
-                {r.is_system && <Badge tone="slate">system</Badge>}
-              </button>
-            ))}
+            <h2 className="mb-2 font-semibold">Roles ({roles.length})</h2>
+            <Input
+              aria-label="Search roles"
+              type="search"
+              placeholder="Search roles"
+              value={roleSearch}
+              onChange={(e) => setRoleSearch(e.target.value)}
+            />
+            {!isLoading && !visibleRoles.length && (
+              <p className="p-3 text-sm text-slate-500">No matching roles</p>
+            )}
+            <div className="max-h-64 overflow-auto lg:max-h-[60vh]">
+              {visibleRoles.map((r) => (
+                <button
+                  key={r.id}
+                  data-testid={`role-item-${r.slug}`}
+                  aria-pressed={selected?.id === r.id}
+                  onClick={() => setSelectedId(r.id)}
+                  className={cn(
+                    'flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm',
+                    selected?.id === r.id ? 'bg-brand-50 text-brand-800' : 'hover:bg-slate-100',
+                  )}
+                >
+                  <span className="font-medium">{r.name}</span>
+                  {r.is_system && <Badge tone="slate">system</Badge>}
+                </button>
+              ))}
+            </div>
           </CardBody>
         </Card>
 
@@ -147,83 +176,123 @@ export function RolesPage() {
                 </div>
               </div>
 
-              <div className="space-y-5">
-                {grouped.map(([category, perms]) => (
-                  <div key={category}>
-                    <h3 className="mb-2 text-xs font-semibold tracking-wide text-slate-400 uppercase">
-                      {category}
-                    </h3>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {perms.map((p) => {
-                        const checked = enabledPerms?.has(p.id) ?? false
-                        return (
-                          <Checkbox
-                            key={p.id}
-                            id={`perm-${p.key}`}
-                            data-testid={`perm-${p.key}`}
-                            label={p.key}
-                            description={p.description ?? undefined}
-                            checked={checked}
-                            disabled={!canManage || toggle.isPending}
-                            onChange={(e) =>
-                              toggle.mutate(
-                                {
-                                  roleId: selected.id,
-                                  permissionId: p.id,
-                                  enabled: e.target.checked,
-                                },
-                                {
-                                  onError: (err) =>
-                                    toast.error('Update failed', (err as Error).message),
-                                },
-                              )
-                            }
-                          />
-                        )
-                      })}
-                    </div>
-                  </div>
-                ))}
+              <div className="mb-4 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+                <Button
+                  size="sm"
+                  aria-pressed={!showFields}
+                  variant={showFields ? 'outline' : 'primary'}
+                  onClick={() => setShowFields(false)}
+                >
+                  Permissions ({enabledPerms?.size ?? 0}/{permissions.length})
+                </Button>
+                <Button
+                  size="sm"
+                  aria-pressed={showFields}
+                  variant={showFields ? 'primary' : 'outline'}
+                  onClick={() => setShowFields(true)}
+                >
+                  Field visibility
+                </Button>
               </div>
-              <div className="mt-6 border-t border-slate-200 pt-5">
-                <div className="mb-3 flex items-center justify-between gap-3">
-                  <div>
-                    <h3 className="font-semibold text-slate-900">Field visibility</h3>
-                    <p className="text-xs text-slate-500">
-                      Role-wise fields shown inside each module and report.
-                    </p>
-                  </div>
-                  <Select
-                    value={fieldModule}
-                    onChange={(event) => setFieldModule(event.target.value)}
-                    className="w-44"
-                  >
-                    {Object.keys(FIELD_CATALOG).map((module) => (
-                      <option key={module} value={module}>
-                        {module}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {FIELD_CATALOG[fieldModule].map((field) => (
-                    <Checkbox
-                      key={field}
-                      label={field}
-                      checked={fieldAccess.get(field) ?? true}
-                      disabled={!canManage || setFieldAccess.isPending}
-                      onChange={(event) =>
-                        setFieldAccess.mutate({
-                          roleId: selected.id,
-                          module: fieldModule,
-                          fieldKey: field,
-                          visible: event.target.checked,
-                        })
-                      }
+              {!showFields ? (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Input
+                      className="min-w-40 flex-1"
+                      type="search"
+                      aria-label="Search permissions"
+                      placeholder="Search modules or permissions"
+                      value={permissionSearch}
+                      onChange={(e) => setPermissionSearch(e.target.value)}
                     />
+                    <Checkbox
+                      label="Enabled only"
+                      checked={enabledOnly}
+                      onChange={(e) => setEnabledOnly(e.target.checked)}
+                    />
+                  </div>
+                  {!grouped.length && (
+                    <p className="text-sm text-slate-500">No matching permissions</p>
+                  )}
+                  {grouped.map(([category, perms]) => (
+                    <div key={category} className="rounded-xl border border-slate-200 p-4">
+                      <h3 className="mb-2 text-xs font-semibold tracking-wide text-slate-600 uppercase">
+                        {category} · {perms.filter((p) => enabledPerms?.has(p.id)).length}/
+                        {perms.length}
+                      </h3>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {perms.map((p) => {
+                          const checked = enabledPerms?.has(p.id) ?? false
+                          return (
+                            <Checkbox
+                              key={p.id}
+                              id={`perm-${p.key}`}
+                              data-testid={`perm-${p.key}`}
+                              label={p.key}
+                              description={p.description ?? undefined}
+                              checked={checked}
+                              disabled={!enabledPerms || !canManage || toggle.isPending}
+                              onChange={(e) =>
+                                toggle.mutate(
+                                  {
+                                    roleId: selected.id,
+                                    permissionId: p.id,
+                                    enabled: e.target.checked,
+                                  },
+                                  {
+                                    onError: (err) =>
+                                      toast.error('Update failed', (err as Error).message),
+                                  },
+                                )
+                              }
+                            />
+                          )
+                        })}
+                      </div>
+                    </div>
                   ))}
                 </div>
-              </div>
+              ) : (
+                <div>
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-semibold text-slate-900">Field visibility</h3>
+                      <p className="text-xs text-slate-500">
+                        Role-wise fields shown inside each module and report.
+                      </p>
+                    </div>
+                    <Select
+                      value={fieldModule}
+                      onChange={(event) => setFieldModule(event.target.value)}
+                      className="w-44"
+                    >
+                      {Object.keys(FIELD_CATALOG).map((module) => (
+                        <option key={module} value={module}>
+                          {module}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {FIELD_CATALOG[fieldModule].map((field) => (
+                      <Checkbox
+                        key={field}
+                        label={field}
+                        checked={fieldAccess.get(field) ?? true}
+                        disabled={!canManage || setFieldAccess.isPending}
+                        onChange={(event) =>
+                          setFieldAccess.mutate({
+                            roleId: selected.id,
+                            module: fieldModule,
+                            fieldKey: field,
+                            visible: event.target.checked,
+                          })
+                        }
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
             </CardBody>
           </Card>
         )}

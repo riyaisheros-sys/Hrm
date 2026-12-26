@@ -336,6 +336,7 @@ export type Database = {
       }
       attendance_config: {
         Row: {
+          minimum_planning_hours: number
           full_day_hours: number
           grace_minutes: number
           half_day_hours: number
@@ -358,6 +359,7 @@ export type Database = {
           lunch_end: string | null
         }
         Insert: {
+          minimum_planning_hours?: number
           full_day_hours?: number
           grace_minutes?: number
           half_day_hours?: number
@@ -380,6 +382,7 @@ export type Database = {
           lunch_end?: string | null
         }
         Update: {
+          minimum_planning_hours?: number
           full_day_hours?: number
           grace_minutes?: number
           half_day_hours?: number

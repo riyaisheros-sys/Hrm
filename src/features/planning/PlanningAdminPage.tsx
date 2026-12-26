@@ -1,3 +1,7 @@
+import { BreakRow } from './BreakRow'
+import { minimumMinutes, dayTimeline } from './util'
+import { useAttendanceConfig } from '@/features/attendance/hooks'
+import { formatMinutes } from '@/features/attendance/geo'
 import { useState } from 'react'
 import { Eye, Pencil, Trash2, Unlock } from 'lucide-react'
 import {
@@ -31,6 +35,8 @@ import { useProfile } from '@/features/rbac/profile-context'
 
 export function PlanningAdminPage() {
   const { data: config } = usePlanningConfig()
+  const { data: attendance } = useAttendanceConfig()
+  const minimum = attendance?.minimum_planning_hours ?? 0
   const [date, setDate] = useState(todayInTz('Asia/Kolkata'))
   const [employeeFilter, setEmployeeFilter] = useState('')
   const { data: users = [] } = useUsers()
@@ -58,7 +64,7 @@ export function PlanningAdminPage() {
     <div data-testid="planning-admin-page">
       <PageHeader
         title="Planning Monitor"
-        description={`A day is planned when slots cover ${windowStart}–${windowEnd}. An unplanned last worked day locks punch-in until it's planned or unlocked with a remark.`}
+        description={`A day requires ${minimum > 0 ? minimum + ' planned hours excluding breaks' : windowStart + '–' + windowEnd + ' continuous coverage'}. An unplanned last worked day locks punch-in until it's planned or unlocked with a remark.`}
       />
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -66,7 +72,14 @@ export function PlanningAdminPage() {
           <Label htmlFor="pa-date" className="mb-0">
             Date
           </Label>
-          <Input id="pa-date" data-testid="planning-admin-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-44" />
+          <Input
+            id="pa-date"
+            data-testid="planning-admin-date"
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            className="w-44"
+          />
         </div>
         <div className="flex items-center gap-2">
           <Label htmlFor="pa-employee" className="mb-0">
@@ -101,19 +114,29 @@ export function PlanningAdminPage() {
         </Thead>
         <Tbody>
           {visibleUsers.map((u) => {
-            const coverage = planningCoverage(slotsByUser.get(u.id) ?? [], windowStart, windowEnd)
+            const slots = slotsByUser.get(u.id) ?? []
+            const { planned, breaks } = dayTimeline(slots)
+            const coverage = planningCoverage(slots, windowStart, windowEnd)
+            const complete = minimum > 0 ? planned >= minimumMinutes(minimum) : coverage.covered
             const lock = lockByUser.get(u.id)
             return (
               <tr key={u.id} data-testid={`compliance-row-${u.email}`}>
                 <Td className="font-medium text-slate-900">{u.full_name || u.email}</Td>
                 <Td>
                   <Badge
-                    tone={coverage.covered ? 'green' : 'amber'}
+                    tone={complete ? 'green' : 'amber'}
                     data-testid={`compliance-${u.email}`}
-                    data-compliant={coverage.covered}
+                    data-compliant={complete}
                   >
-                    {coverage.covered ? 'planned' : `pending from ${coverage.gapStart}`}
+                    {complete
+                      ? 'planned'
+                      : minimum > 0
+                        ? 'pending'
+                        : `pending from ${coverage.gapStart}`}
                   </Badge>
+                  <div className="text-xs text-slate-500">
+                    {formatMinutes(planned)} planned · {formatMinutes(breaks)} break
+                  </div>
                 </Td>
                 <Td>
                   <Badge
@@ -129,7 +152,7 @@ export function PlanningAdminPage() {
                     <button
                       data-testid={`view-plan-${u.email}`}
                       aria-label={`View plan for ${u.full_name}`}
-                      className="rounded p-1 text-slate-400 hover:text-brand-600"
+                      className="hover:text-brand-600 rounded p-1 text-slate-400"
                       onClick={() => setViewUser({ id: u.id, name: u.full_name || u.email })}
                     >
                       <Eye className="size-4" />
@@ -257,8 +280,8 @@ function UnlockModal({
         }}
       >
         <p className="text-sm text-slate-600">
-          This lifts the punch lock for {user.name} — the last worked day that is blocking
-          punch-in is unlocked, whichever day that is. A remark is required and kept on record.
+          This lifts the punch lock for {user.name} — the last worked day that is blocking punch-in
+          is unlocked, whichever day that is. A remark is required and kept on record.
         </p>
         <div>
           <Label htmlFor="unlock-remark">Remark</Label>
@@ -391,9 +414,9 @@ function UnlockHistory({
         >
           <p>
             <span className="font-semibold text-slate-800">Lock:</span> when an employee punches in,
-            the system checks their last worked day. If that day's planning slots do not cover the
-            working window, punch-in (and new planning) is locked until the day is planned or an
-            admin unlocks it.
+            the system checks their last worked day. If that day's planning does not meet the
+            configured requirement, punch-in (and new planning) is locked until the day is planned
+            or an admin unlocks it.
           </p>
           <p>
             <span className="font-semibold text-slate-800">Unlock:</span> an admin unlocks with a
@@ -404,13 +427,11 @@ function UnlockHistory({
             <span className="font-semibold text-slate-800">Edit:</span> changes only the remark.
           </p>
           <p>
-            <span className="font-semibold text-slate-800">Remove:</span> undoes the unlock. The row is
-            deleted and the day is no longer marked unlocked, so if its planning is still incomplete
-            the employee is locked again. Edits and removals are kept in the Audit Log.
+            <span className="font-semibold text-slate-800">Remove:</span> undoes the unlock. The row
+            is deleted and the day is no longer marked unlocked, so if its planning is still
+            incomplete the employee is locked again. Edits and removals are kept in the Audit Log.
           </p>
-          <p>
-            The full lock / unlock report with counts is in Reports → Planning Lock / Unlock.
-          </p>
+          <p>The full lock / unlock report with counts is in Reports → Planning Lock / Unlock.</p>
         </div>
       )}
 
@@ -478,7 +499,12 @@ function UnlockHistory({
       )}
 
       {editing && (
-        <Modal open onClose={() => setEditing(null)} title="Edit unlock remark" testid="unlock-edit-modal">
+        <Modal
+          open
+          onClose={() => setEditing(null)}
+          title="Edit unlock remark"
+          testid="unlock-edit-modal"
+        >
           <form
             className="space-y-3"
             onSubmit={(e) => {
@@ -575,7 +601,9 @@ function PlanView({
         <p className="text-sm text-slate-500">No planning recorded for this date.</p>
       ) : (
         <ul className="space-y-2">
-          {slots.map((s) => {
+          {dayTimeline(slots).rows.map((row) => {
+            if (!('slot' in row)) return <BreakRow key={row.start} {...row} />
+            const s = row.slot
             const values: Record<(typeof fields)[number]['key'], string> = {
               slot: s.slot_label,
               planning: s.task_name || '—',

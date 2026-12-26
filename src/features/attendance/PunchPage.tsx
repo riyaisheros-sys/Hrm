@@ -140,9 +140,13 @@ export function PunchPage() {
           <Lock className="mt-0.5 size-4 shrink-0" />
           <p>
             <span className="font-semibold">Punch-in locked.</span> Your planning for{' '}
-            {lock?.prev_date ? formatDate(lock.prev_date) : 'your last worked day'} is incomplete — add slots on the Planning
-            page covering the full working day ({windowStart}–{windowEnd}). Punch-in stays blocked
-            every day until that day is fully planned or an admin unlocks it.
+            {lock?.prev_date ? formatDate(lock.prev_date) : 'your last worked day'} is incomplete —
+            add slots on the Planning page to meet{' '}
+            {config?.minimum_planning_hours
+              ? config.minimum_planning_hours + ' planned hours excluding breaks'
+              : 'the full working day (' + windowStart + '–' + windowEnd + ')'}
+            . Punch-in stays blocked every day until that day is fully planned or an admin unlocks
+            it.
           </p>
         </div>
       )}

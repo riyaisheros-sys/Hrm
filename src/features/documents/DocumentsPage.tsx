@@ -92,6 +92,17 @@ export function DocumentsPage() {
   const { data: templates = [] } = useTemplates()
   const { data: allDocs = [], isLoading: allLoading } = useAllEmployeeDocuments()
   const [category, setCategory] = useState('')
+  const [fileSearch, setFileSearch] = useState('')
+  function chooseEmployee(id: string) {
+    if (id === effectiveUser) return
+    setEmployeeId(id)
+    setCategory('')
+    setFileSearch('')
+    setTitle('')
+    setFiles([])
+    setPickedType('')
+    setShowAllMissing(false)
+  }
   const detailsRef = useRef<HTMLDivElement>(null)
   const sortedUsers = useMemo(
     () => [...users].sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email)),
@@ -115,7 +126,14 @@ export function DocumentsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [allLatest, documentTypes],
   )
-  const latestDocuments = category ? allLatest.filter((d) => d.doc_type === category) : allLatest
+  const latestDocuments = allLatest.filter(
+    (d) =>
+      (!category || d.doc_type === category) &&
+      [d.title, typeName(d.doc_type)]
+        .join(' ')
+        .toLowerCase()
+        .includes(fileSearch.trim().toLowerCase()),
+  )
   // Exit letters are only relevant when someone leaves, so they are not "missing".
   const missingTypes = documentTypes.filter(
     (t) =>
@@ -125,7 +143,11 @@ export function DocumentsPage() {
   )
   const [showAllMissing, setShowAllMissing] = useState(false)
   const historyDocuments = docs.filter((document) => document.doc_type === historyType)
-  const latestPage = usePagination(latestDocuments, 25, `${effectiveUser}|${category}`)
+  const latestPage = usePagination(
+    latestDocuments,
+    25,
+    `${effectiveUser}|${category}|${fileSearch}`,
+  )
   const historyPage = usePagination(historyDocuments, 25, historyType)
 
   return (
@@ -159,8 +181,7 @@ export function DocumentsPage() {
           loading={allLoading}
           selectedId={effectiveUser}
           onSelect={(id) => {
-            setEmployeeId(id)
-            setCategory('')
+            chooseEmployee(id)
             // On phones the list sits above the details: bring them into view.
             if (window.innerWidth < 1024)
               detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -190,9 +211,7 @@ export function DocumentsPage() {
                 </div>
                 <div className="flex gap-2 text-center text-xs">
                   <div className="rounded-lg bg-slate-50 px-3 py-1.5">
-                    <div className="text-base font-semibold text-slate-900">
-                      {latestDocuments.length}
-                    </div>
+                    <div className="text-base font-semibold text-slate-900">{allLatest.length}</div>
                     <div className="text-slate-500">documents</div>
                   </div>
                   <div className="rounded-lg bg-slate-50 px-3 py-1.5">
@@ -233,8 +252,13 @@ export function DocumentsPage() {
                   )}
                 </div>
               )}
-
+            </CardBody>
+          </Card>
+          <Card>
+            <CardBody className="space-y-3">
+              <h2 className="font-semibold text-slate-900">Add a document</h2>
               <form
+                key={effectiveUser}
                 className="grid items-end gap-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3 md:grid-cols-3"
                 data-testid="doc-upload-form"
                 onSubmit={(e) => {
@@ -249,6 +273,8 @@ export function DocumentsPage() {
                     {
                       onSuccess: () => {
                         toast.success('Document uploaded')
+                        setCategory('')
+                        setFileSearch('')
                         setTitle('')
                         setFiles([])
                       },
@@ -264,8 +290,7 @@ export function DocumentsPage() {
                     data-testid="doc-employee-select"
                     value={effectiveUser}
                     onChange={(e) => {
-                      setEmployeeId(e.target.value)
-                      setCategory('')
+                      chooseEmployee(e.target.value)
                     }}
                   >
                     {sortedUsers.map((u) => (
@@ -326,26 +351,41 @@ export function DocumentsPage() {
                   <FilePen className="size-4" /> Create document
                 </Button>
               </div>
-
-              {latestDocuments.length > 0 && (
+            </CardBody>
+          </Card>
+          <Card>
+            <CardBody className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-semibold text-slate-900">
+                  Files on record ({latestDocuments.length})
+                </h2>
+                <Input
+                  type="search"
+                  className="sm:w-64"
+                  aria-label="Search documents"
+                  placeholder="Search titles or categories"
+                  value={fileSearch}
+                  onChange={(e) => setFileSearch(e.target.value)}
+                />
+              </div>
+              {allLatest.length > 0 && (
                 <div className="flex flex-wrap gap-1.5" data-testid="docs-category-filter">
-                  {[
-                    { code: '', name: 'All', count: latestDocuments.length },
-                    ...categoryCounts,
-                  ].map((c) => (
-                    <button
-                      key={c.code || 'all'}
-                      type="button"
-                      onClick={() => setCategory(c.code)}
-                      className={
-                        category === c.code
-                          ? 'bg-brand-600 rounded-full px-3 py-1 text-xs font-medium text-white'
-                          : 'rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-200'
-                      }
-                    >
-                      {c.name} <span className="opacity-70">{c.count}</span>
-                    </button>
-                  ))}
+                  {[{ code: '', name: 'All', count: allLatest.length }, ...categoryCounts].map(
+                    (c) => (
+                      <button
+                        key={c.code || 'all'}
+                        type="button"
+                        onClick={() => setCategory(c.code)}
+                        className={
+                          category === c.code
+                            ? 'bg-brand-600 rounded-full px-3 py-1 text-xs font-medium text-white'
+                            : 'rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-200'
+                        }
+                      >
+                        {c.name} <span className="opacity-70">{c.count}</span>
+                      </button>
+                    ),
+                  )}
                 </div>
               )}
 
@@ -355,6 +395,19 @@ export function DocumentsPage() {
                   description="Use the form above to upload the first one."
                   testid="docs-empty"
                 />
+              ) : !latestDocuments.length ? (
+                <div className="py-6 text-center text-sm">
+                  No matching files.{' '}
+                  <button
+                    className="text-brand-700 underline"
+                    onClick={() => {
+                      setCategory('')
+                      setFileSearch('')
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                </div>
               ) : (
                 <Table data-testid="documents-table">
                   <Thead>

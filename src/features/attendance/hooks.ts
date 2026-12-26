@@ -208,7 +208,12 @@ export function useUpdateAttendanceConfig() {
         .eq('id', true)
       if (error) throw error
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['attendance-config'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['attendance-config'] })
+      qc.invalidateQueries({ queryKey: ['punch-in-lock'] })
+      qc.invalidateQueries({ queryKey: ['punch-lock-overview'] })
+      qc.invalidateQueries({ queryKey: ['report'] })
+    },
   })
 }
 

@@ -10,7 +10,9 @@ import {
   useUpsertSlot,
   type PlanningSlot,
 } from './hooks'
-import { addHours, slotLabelFromRange } from './util'
+import { BreakRow } from './BreakRow'
+import { useAttendanceConfig } from '@/features/attendance/hooks'
+import { minimumMinutes, dayTimeline, nextSlot, addHours, slotLabelFromRange } from './util'
 import { useOpenTaskCount, useEffectiveCapacity } from '@/features/tasks/hooks'
 import {
   useTaskCategories,
@@ -19,7 +21,7 @@ import {
   useLogRoutineWork,
   type TaskNature,
 } from '@/features/tasks/hooks'
-import { todayInTz } from '@/features/attendance/geo'
+import { todayInTz, formatMinutes } from '@/features/attendance/geo'
 import { useAuth } from '@/features/auth/auth-context'
 import { useToast } from '@/components/ui/toast-context'
 import { PageHeader } from '@/components/ui/PageHeader'
@@ -41,12 +43,15 @@ const PRIORITY_TONE: Record<string, 'red' | 'amber' | 'slate'> = {
 
 export function PlanningPage() {
   const { data: config } = usePlanningConfig()
-  const tz = 'Asia/Kolkata'
+  const { data: attendance } = useAttendanceConfig()
+  const minimum = attendance?.minimum_planning_hours ?? 0
+  const tz = attendance?.timezone ?? 'Asia/Kolkata'
+  const toast = useToast()
   const today = todayInTz(tz)
   const interval = config?.slot_interval_hours ?? 2
   const [planDate, setPlanDate] = useState(today)
-  const { data: slots = [] } = usePlanningSlots(planDate, 'day')
-  const [addOpen, setAddOpen] = useState(false)
+  const { data: slots = [], isLoading } = usePlanningSlots(planDate, 'day')
+  const [suggestion, setSuggestion] = useState<{ start: string; end: string } | null>(null)
   const [editSlot, setEditSlot] = useState<PlanningSlot | null>(null)
 
   const defaultStart = config?.day_start?.slice(0, 5) ?? '10:00'
@@ -55,43 +60,67 @@ export function PlanningPage() {
 
   const coverage = planningCoverage(slots, windowStart, windowEnd)
 
-  // Slots ordered by their chosen start time (fallback to slot_index).
-  const ordered = useMemo(
-    () =>
-      [...slots].sort(
-        (a, b) =>
-          (a.start_time ?? '').localeCompare(b.start_time ?? '') || a.slot_index - b.slot_index,
-      ),
-    [slots],
-  )
+  const { rows, planned, breaks } = dayTimeline(slots)
+  const complete = minimum > 0 ? planned >= minimumMinutes(minimum) : coverage.covered
+  function openSlot() {
+    const now =
+      planDate === todayInTz(tz)
+        ? new Intl.DateTimeFormat('en-GB', {
+            timeZone: tz,
+            hour: '2-digit',
+            minute: '2-digit',
+            hourCycle: 'h23',
+          }).format(new Date())
+        : undefined
+    const next = nextSlot(slots, windowStart, windowEnd, interval, now)
+    if (!next) return toast.error('No free time left on this date')
+    setSuggestion(next)
+  }
   const nextIndex = slots.reduce((mx, s) => Math.max(mx, s.slot_index), -1) + 1
 
   return (
     <div data-testid="planning-page">
       <PageHeader
         title="Planning & Updates"
-        description={`Plan your whole working day (${windowStart}–${windowEnd}) as slots, then open a slot to update it as work progresses.`}
+        description={`Plan your working day (${windowStart}–${windowEnd}) as slots, then open a slot to update it as work progresses.`}
         actions={
           <Badge
-            tone={coverage.covered ? 'green' : 'amber'}
+            tone={complete ? 'green' : 'amber'}
             data-testid="compliance-status"
-            data-compliant={coverage.covered}
+            data-compliant={complete}
           >
-            {coverage.covered ? 'All hours planned' : 'Planning pending'}
+            {complete ? 'Planning complete' : 'Planning pending'}
           </Badge>
         }
       />
       <ModulePolicyLink module="planning" />
 
-      {!coverage.covered && (
+      <p className="mb-3 text-sm text-slate-600">
+        Planned <strong>{formatMinutes(planned)}</strong> · Breaks{' '}
+        <strong>{formatMinutes(breaks)}</strong>
+        {minimum > 0 && (
+          <>
+            {' '}
+            · Minimum for full attendance <strong>{formatMinutes(minimumMinutes(minimum))}</strong>
+          </>
+        )}
+      </p>
+      {!complete && (
         <div
           data-testid="coverage-hint"
           className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
         >
-          Plan every working hour from <span className="font-semibold">{windowStart}</span> to{' '}
-          <span className="font-semibold">{windowEnd}</span> — your slots don't cover{' '}
-          <span className="font-semibold">{coverage.gapStart ?? windowStart}</span> onwards yet.
-          Punch-in stays locked after a worked day until it is fully planned.
+          {minimum > 0 ? (
+            <>
+              Plan another {formatMinutes(minimumMinutes(minimum) - planned)}. Breaks are excluded.
+            </>
+          ) : (
+            <>
+              The first uncovered time is {coverage.gapStart}. The current policy requires
+              continuous coverage from {windowStart} to {windowEnd}.
+            </>
+          )}{' '}
+          Incomplete planning on a worked day can lock the next punch-in.
         </div>
       )}
 
@@ -112,12 +141,12 @@ export function PlanningPage() {
               />
               {planDate === today && <Badge tone="blue">Today</Badge>}
             </div>
-            <Button data-testid="add-slot" onClick={() => setAddOpen(true)}>
+            <Button data-testid="add-slot" disabled={isLoading} onClick={openSlot}>
               <Plus className="size-4" /> Add slot
             </Button>
           </div>
 
-          {ordered.length === 0 ? (
+          {slots.length === 0 ? (
             <EmptyState
               title="No slots planned yet"
               description='Use "Add slot" to plan your first slot of the day.'
@@ -126,9 +155,17 @@ export function PlanningPage() {
           ) : (
             <Card>
               <ul className="divide-y divide-slate-100" data-testid="slots-list">
-                {ordered.map((s) => (
-                  <SlotRow key={s.id} slot={s} onEdit={() => setEditSlot(s)} />
-                ))}
+                {rows.map((row) =>
+                  'slot' in row ? (
+                    <SlotRow
+                      key={row.slot.id}
+                      slot={row.slot}
+                      onEdit={() => setEditSlot(row.slot)}
+                    />
+                  ) : (
+                    <BreakRow key={row.start} {...row} />
+                  ),
+                )}
               </ul>
             </Card>
           )}
@@ -137,13 +174,14 @@ export function PlanningPage() {
         <TaskBrief />
       </div>
 
-      {addOpen && (
+      {suggestion && (
         <SlotFormModal
           planDate={planDate}
           slotIndex={nextIndex}
-          defaultStart={defaultStart}
+          defaultStart={suggestion.start}
+          defaultEnd={suggestion.end}
           intervalHours={interval}
-          onClose={() => setAddOpen(false)}
+          onClose={() => setSuggestion(null)}
         />
       )}
       {editSlot && (
@@ -293,6 +331,7 @@ function SlotFormModal({
   slot,
   slotIndex,
   defaultStart,
+  defaultEnd,
   intervalHours,
   onClose,
 }: {
@@ -300,6 +339,7 @@ function SlotFormModal({
   slot?: PlanningSlot
   slotIndex: number
   defaultStart: string
+  defaultEnd?: string
   intervalHours: number
   onClose: () => void
 }) {
@@ -312,6 +352,7 @@ function SlotFormModal({
   const [start, setStart] = useState(slot?.start_time?.slice(0, 5) ?? defaultStart)
   const [end, setEnd] = useState(
     slot?.end_time?.slice(0, 5) ??
+      defaultEnd ??
       addHours(slot?.start_time?.slice(0, 5) ?? defaultStart, intervalHours),
   )
   const [planning, setPlanning] = useState(slot?.task_name ?? '')

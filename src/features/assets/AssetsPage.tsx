@@ -1,3 +1,4 @@
+import { ModuleMasterButton } from '@/features/admin/masters/ModuleMasterButton'
 import { FALLBACK_ASSET_TYPES, useMasterOptions, FALLBACK_ASSET_CONDITIONS } from '@/lib/masterOptions'
 import { useMemo, useState } from 'react'
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react'
@@ -65,9 +66,14 @@ export function AssetsPage() {
         title="Assets"
         description="Track company assets by serial & batch number, and their assignment history."
         actions={
-          <Button data-testid="new-asset-button" onClick={() => setCreateOpen(true)}>
-            <Plus className="size-4" /> New asset
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <ModuleMasterButton kind="asset_conditions" />
+            {
+              <Button data-testid="new-asset-button" onClick={() => setCreateOpen(true)}>
+                <Plus className="size-4" /> New asset
+              </Button>
+            }
+          </div>
         }
       />
 

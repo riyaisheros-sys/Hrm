@@ -1,3 +1,4 @@
+import { ModuleMasterButton } from '@/features/admin/masters/ModuleMasterButton'
 import { useState, type ReactNode } from 'react'
 import { Check, Plus, FileText, ExternalLink, ListChecks, Pencil, Trash2, X } from 'lucide-react'
 import {
@@ -102,11 +103,14 @@ export function RecruitmentPage() {
         title="Recruitment"
         description="Openings, candidates, interviews and offer approvals."
         actions={
-          canManage && (
-            <Button data-testid="new-opening-button" onClick={() => setOpeningModal('new')}>
-              <Plus className="size-4" /> New opening
-            </Button>
-          )
+          <div className="flex flex-wrap gap-2">
+            <ModuleMasterButton kind="recruitment_sources" />
+            {canManage && (
+              <Button data-testid="new-opening-button" onClick={() => setOpeningModal('new')}>
+                <Plus className="size-4" /> New opening
+              </Button>
+            )}
+          </div>
         }
       />
 

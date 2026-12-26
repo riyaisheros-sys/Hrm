@@ -115,7 +115,7 @@ export function useUpsertSlot() {
             : rows,
       )
       qc.setQueryData(['slot-tasks', slot.id], taskIds)
-      qc.invalidateQueries({ queryKey: ['planning-slots'] })
+      refreshPlanning(qc)
       qc.invalidateQueries({ queryKey: ['slot-tasks'] })
     },
   })
@@ -182,7 +182,7 @@ export function useDeleteSlot() {
       const { error } = await supabase.from('planning_slots').delete().eq('id', slotId)
       if (error) throw error
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['planning-slots'] }),
+    onSuccess: () => refreshPlanning(qc),
   })
 }
 
@@ -397,4 +397,21 @@ export function usePlanningRealtime() {
       if (channel) void supabase.removeChannel(channel)
     }
   }, [qc])
+}
+
+function refreshPlanning(qc: ReturnType<typeof useQueryClient>) {
+  for (const key of [
+    'planning-slots',
+    'admin-day-slots',
+    'user-day-plan',
+    'attendance-today',
+    'attendance-range',
+    'admin-attendance',
+    'team-attendance',
+    'punch-in-lock',
+    'punch-lock-overview',
+    'report',
+  ]) {
+    qc.invalidateQueries({ queryKey: [key] })
+  }
 }

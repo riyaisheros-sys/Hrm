@@ -515,6 +515,7 @@ function HolidaySection() {
       <Table data-testid="holidays-table">
         <Thead>
           <tr>
+            <Th>S.No.</Th>
             <Th>Date</Th>
             <Th>Name</Th>
             <Th className="w-px" />
@@ -523,13 +524,14 @@ function HolidaySection() {
         <Tbody>
           {yearRows.length === 0 && (
             <tr>
-              <Td colSpan={3} className="text-center text-sm text-slate-400">
+              <Td colSpan={4} className="text-center text-sm text-slate-400">
                 No holidays in {year} yet.
               </Td>
             </tr>
           )}
-          {yearRows.map((h) => (
+          {yearRows.map((h, index) => (
             <tr key={h.id} data-testid="holiday-row">
+              <Td>{index + 1}</Td>
               <Td className="whitespace-nowrap">
                 {formatDate(h.holiday_date)}
                 <span className="ml-1 text-xs text-slate-400">

@@ -18,6 +18,7 @@ type Form = {
   lunch_start: string
   lunch_end: string
   exclude_lunch: boolean
+  minimum_planning_hours: string
   full_day_hours: string
   three_quarter_day_hours: string
   half_day_hours: string
@@ -51,7 +52,9 @@ export function AttendanceSettingsPage() {
   if (isLoading || !config) return <p className="text-sm text-slate-500">Loading…</p>
   // The lunch / working-window columns arrive with a database update.
   const supported = 'count_within_work_hours' in config
-  return <SettingsForm key={config.updated_at} config={config} canEdit={canEdit} supported={supported} />
+  return (
+    <SettingsForm key={config.updated_at} config={config} canEdit={canEdit} supported={supported} />
+  )
 }
 
 function SettingsForm({
@@ -73,6 +76,7 @@ function SettingsForm({
     lunch_start: hhmm(config.lunch_start),
     lunch_end: hhmm(config.lunch_end),
     exclude_lunch: !!config.exclude_lunch,
+    minimum_planning_hours: String(config.minimum_planning_hours ?? 0),
     full_day_hours: String(config.full_day_hours),
     three_quarter_day_hours: String(
       (config as unknown as { three_quarter_day_hours?: number }).three_quarter_day_hours ?? '',
@@ -104,6 +108,10 @@ function SettingsForm({
     (form.count_within_work_hours || form.exclude_lunch) && countable + graceMin < fullDayMin
 
   const problems: string[] = []
+  const minimum = Number(form.minimum_planning_hours)
+  const hasPlanning = 'minimum_planning_hours' in config
+  if (hasPlanning && (!/^\d+(\.\d{1,2})?$/.test(form.minimum_planning_hours) || minimum > 23.98))
+    problems.push('Enter minimum planning hours from 0 to 23.98 with up to two decimal places.')
   if (windowMin <= 0) problems.push('Working hours: the end time must be after the start time.')
   if (form.exclude_lunch && (!form.lunch_start || !form.lunch_end))
     problems.push('Lunch: set both a start and an end time to exclude lunch.')
@@ -132,6 +140,7 @@ function SettingsForm({
       radius_meters: Math.max(1, Math.round(Number(form.radius_meters))),
       location_accuracy_cap_m: Math.max(1, Math.round(Number(form.location_accuracy_cap_m))),
     }
+    if (hasPlanning) patch.minimum_planning_hours = minimum
     if (hasQuarterLeave) patch.three_quarter_day_hours = Number(form.three_quarter_day_hours)
     if (supported) {
       patch.count_within_work_hours = form.count_within_work_hours
@@ -321,6 +330,24 @@ function SettingsForm({
               />
             </Field>
           </div>
+          <Field label="Minimum planning hours for a full day" id="minimum-planning-hours">
+            <Input
+              id="minimum-planning-hours"
+              data-testid="minimum-planning-hours"
+              type="number"
+              min="0"
+              max="23.98"
+              step="0.01"
+              disabled={!hasPlanning || !canEdit}
+              value={form.minimum_planning_hours}
+              onChange={(e) => set('minimum_planning_hours', e.target.value)}
+            />
+          </Field>
+          <p className="text-xs text-slate-600">
+            {hasPlanning
+              ? 'Set 0 to keep existing attendance and continuous planning rules. A positive minimum replaces continuous coverage for punch-in and caps full attendance at three quarters of a day when planned time falls short. Breaks are excluded. Manual corrections take priority.'
+              : 'Apply the minimum planning hours database update to enable this rule.'}
+          </p>
           <div
             data-testid="attendance-settings-summary"
             className={
@@ -429,9 +456,7 @@ function SettingsForm({
           onConfirm={save}
           message={
             <div className="space-y-1">
-              <p>
-                These rules decide every employee's attendance status, which also feeds salary.
-              </p>
+              <p>These rules decide every employee's attendance status, which also feeds salary.</p>
               <p>
                 They apply to attendance counted from now on. Days already recorded keep their
                 current status.
