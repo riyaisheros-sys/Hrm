@@ -36,6 +36,7 @@ import { Select } from '@/components/ui/Select'
 import { Textarea } from '@/components/ui/Textarea'
 import { Checkbox } from '@/components/ui/Checkbox'
 import { FileInput } from '@/components/ui/FileInput'
+import { managerOptions, useManagerCandidateIds } from '@/lib/managers'
 
 /** Add Employee as a full page, in the sections an HR system uses. */
 export function AddEmployeePage() {
@@ -47,6 +48,7 @@ export function AddEmployeePage() {
   const updateProfile = useUpdateProfile()
   const upsertSalary = useUpsertSalaryProfile()
   const { data: users = [] } = useUsers()
+  const managerIds = useManagerCandidateIds(users)
   const { data: roles = [] } = useRoles()
   const { data: departments = [] } = useDepartments()
   const { data: teams = [] } = useTeams()
@@ -368,9 +370,11 @@ export function AddEmployeePage() {
                 onChange={(e) => setManagerId(e.target.value)}
               >
                 <option value="">-Select-</option>
-                {users
-                  .filter((u) => u.status === 'active')
-                  .map((u) => (
+                {managerOptions(
+                  users.filter((u) => u.status === 'active'),
+                  managerIds,
+                  [managerId],
+                ).map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.full_name || u.email}
                     </option>

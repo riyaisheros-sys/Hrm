@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, ChevronDown, Columns3, RotateCcw } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, Columns3, Palette, RotateCcw } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import type { ColumnDef } from '@/lib/useColumnConfig'
 
@@ -35,12 +35,32 @@ export function ColumnChips({
     toggle: (id: string) => void
     move: (id: string, dir: -1 | 1) => void
     setColor: (id: string, color: string | null) => void
+    clearColors?: () => void
     colorOf: (id: string) => string | undefined
     reset: () => void
   }
   title?: string
   testid?: string
   className?: string
+}) {
+  return (
+    <div className={cn('inline-flex flex-wrap items-start gap-2', className)}>
+      <HeadingsMenu config={config} title={title} testid={testid} />
+      <HeadingColours config={config} testid={testid} />
+    </div>
+  )
+}
+
+type ChipsConfig = Parameters<typeof ColumnChips>[0]['config']
+
+function HeadingsMenu({
+  config,
+  title,
+  testid,
+}: {
+  config: ChipsConfig
+  title: string
+  testid: string
 }) {
   const [open, setOpen] = useState(false)
   // The panel normally hangs from the button's right edge. When the button
@@ -68,7 +88,7 @@ export function ColumnChips({
     <div
       ref={panelRef}
       data-testid={testid}
-      className={cn('relative inline-block', className)}
+      className="relative inline-block"
     >
       <button
         type="button"
@@ -238,6 +258,131 @@ function SwatchPicker({
             className="size-5 cursor-pointer rounded border border-slate-300 bg-white p-0"
             title="Custom colour"
           />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * "Colours": a visible place in the table header to give each heading its
+ * own colour (the same colours the Display headings dots set).
+ */
+function HeadingColours({ config, testid }: { config: ChipsConfig; testid: string }) {
+  const [open, setOpen] = useState(false)
+  const [alignLeft, setAlignLeft] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    function onDown(e: MouseEvent) {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [open])
+
+  const byId = new Map(config.all.map((c) => [c.id, c]))
+  const ordered = config.pref.order
+    .map((id) => byId.get(id))
+    .filter((c): c is ColumnDef => !!c)
+  const chosen = ordered.map((c) => config.colorOf(c.id)).filter((v): v is string => !!v)
+
+  return (
+    <div ref={ref} className="relative inline-block" data-testid={`${testid}-colours`}>
+      <button
+        type="button"
+        data-testid={`${testid}-colours-button`}
+        onClick={() => {
+          const rect = ref.current?.getBoundingClientRect()
+          const main = document.querySelector('[data-testid="app-main"]')?.getBoundingClientRect()
+          const panelWidth = Math.min(window.innerWidth * 0.9, 448)
+          if (rect) setAlignLeft(rect.right - panelWidth < (main?.left ?? 0) + 8)
+          setOpen((v) => !v)
+        }}
+        className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+      >
+        <Palette className="size-4" />
+        Colours
+        {chosen.length > 0 ? (
+          <span className="flex -space-x-1">
+            {chosen.slice(0, 4).map((hex, i) => (
+              <span
+                key={`${hex}-${i}`}
+                className="size-3 rounded-full border border-white"
+                style={{ background: hex }}
+              />
+            ))}
+          </span>
+        ) : (
+          <span className="text-[10px] font-normal text-slate-400">default</span>
+        )}
+        <ChevronDown className={cn('size-4 transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <div
+          data-testid={`${testid}-colours-panel`}
+          className={cn(
+            'absolute z-30 mt-2 w-[min(90vw,28rem)] rounded-lg border border-slate-200 bg-white p-3 shadow-lg',
+            alignLeft ? 'left-0' : 'right-0',
+          )}
+        >
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-sm font-medium text-slate-700">Heading colours</p>
+            {config.clearColors && chosen.length > 0 && (
+              <button
+                type="button"
+                data-testid={`${testid}-colours-reset`}
+                onClick={() => config.clearColors?.()}
+                className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-700"
+              >
+                <RotateCcw className="size-3" /> Reset colours
+              </button>
+            )}
+          </div>
+          <div className="max-h-[60vh] space-y-1 overflow-y-auto">
+            {ordered.map((c) => {
+              const value = config.colorOf(c.id)
+              return (
+                <div
+                  key={c.id}
+                  className="flex items-center justify-between gap-3 rounded-md px-1 py-1 hover:bg-slate-50"
+                  data-testid={`${testid}-colour-row-${c.id}`}
+                >
+                  <span
+                    className="min-w-0 truncate text-xs font-semibold tracking-wide uppercase"
+                    style={{ color: value || '#64748b' }}
+                  >
+                    {c.label}
+                  </span>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {SWATCHES.map((hex) => (
+                      <button
+                        key={hex || 'default'}
+                        type="button"
+                        aria-label={hex ? `${c.label} colour ${hex}` : `${c.label} default colour`}
+                        data-testid={`${testid}-colour-${c.id}-${hex ? hex.slice(1) : 'default'}`}
+                        onClick={() => config.setColor(c.id, hex || null)}
+                        className={cn(
+                          'size-4 rounded-full border border-slate-300',
+                          (value ?? '') === hex && 'ring-brand-500 ring-2 ring-offset-1',
+                        )}
+                        style={{ background: hex || '#cbd5e1' }}
+                        title={hex || 'Default'}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      aria-label={`${c.label} custom colour`}
+                      value={value || '#1f2937'}
+                      onChange={(e) => config.setColor(c.id, e.target.value)}
+                      className="size-4 cursor-pointer rounded border border-slate-300 bg-white p-0"
+                      title="Custom colour"
+                    />
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         </div>
       )}
     </div>

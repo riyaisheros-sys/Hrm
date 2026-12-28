@@ -134,9 +134,14 @@ export function useColumnConfig(page: string, all: ColumnDef[]) {
     save({ ...pref, colors: next })
   }
 
+  /** Remove every heading colour, keeping order and visibility. */
+  function clearColors() {
+    save({ ...pref, colors: {} })
+  }
+
   function colorOf(id: string): string | undefined {
     return pref.colors?.[id]
   }
 
-  return { pref, visible, toggle, move, reset, setColor, colorOf, all }
+  return { pref, visible, toggle, move, reset, setColor, clearColors, colorOf, all }
 }

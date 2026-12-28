@@ -147,6 +147,36 @@ export function useUpdateTeamManager() {
   })
 }
 
+/**
+ * Put employees in a department (and sub-department). For a department
+ * without sub-departments `teamId` is null, which also takes them out of a
+ * sub-department of another department.
+ */
+export function useAssignMembers() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: {
+      userIds: string[]
+      departmentId: string
+      teamId: string | null
+    }) => {
+      if (input.userIds.length === 0) return
+      const { data, error } = await supabase
+        .from('profiles')
+        .update({ department_id: input.departmentId, team_id: input.teamId })
+        .in('id', input.userIds)
+        .select('id')
+      if (error) throw error
+      if ((data?.length ?? 0) < input.userIds.length)
+        throw new Error('You are not allowed to change these employees.')
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['users'] })
+      qc.invalidateQueries({ queryKey: ['people-directory'] })
+    },
+  })
+}
+
 export function useDeleteTeam() {
   const qc = useQueryClient()
   return useMutation({

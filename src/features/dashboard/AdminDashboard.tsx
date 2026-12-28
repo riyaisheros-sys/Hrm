@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { Link } from 'react-router-dom'
@@ -195,7 +195,9 @@ export function AdminDashboard() {
   const [selectedDate, setSelectedDate] = useState(realToday)
   const today = selectedDate
 
-  const { data: users = [] } = useUsers()
+  const { data: allUsers = [] } = useUsers()
+  // Inactive accounts are not employees any more: not counted or listed.
+  const users = useMemo(() => allUsers.filter((u) => u.status !== 'inactive'), [allUsers])
   const { data: departments = [] } = useDepartments()
   const { data: attendance = [] } = useAdminAttendance(today, today)
   const { data: pendingLeaves = [] } = usePendingApprovals()

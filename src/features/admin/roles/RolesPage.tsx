@@ -10,8 +10,10 @@ import {
   useToggleRolePermission,
   useRoleFieldAccess,
   useSetRoleFieldAccess,
+  useSetRoleManagerList,
   type Permission,
 } from './hooks'
+import { roleInManagerList } from '@/lib/managers'
 import { useProfile } from '@/features/rbac/profile-context'
 import { useToast } from '@/components/ui/toast-context'
 import { PageHeader } from '@/components/ui/PageHeader'
@@ -72,6 +74,9 @@ export function RolesPage() {
     fieldModule,
   )
   const setFieldAccess = useSetRoleFieldAccess()
+  const setManagerList = useSetRoleManagerList()
+  // Older databases have no in_manager_list column yet.
+  const managerListSupported = !!selected && 'in_manager_list' in selected
 
   const [roleSearch, setRoleSearch] = useState('')
   const [permissionSearch, setPermissionSearch] = useState('')
@@ -174,6 +179,37 @@ export function RolesPage() {
                     />
                   )}
                 </div>
+              </div>
+
+              <div
+                className="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"
+                data-testid="role-manager-list"
+              >
+                <Checkbox
+                  label="Show people with this role in manager lists"
+                  data-testid="role-manager-list-toggle"
+                  checked={roleInManagerList(selected)}
+                  disabled={!canManage || !managerListSupported || setManagerList.isPending}
+                  onChange={(e) =>
+                    setManagerList.mutate(
+                      { id: selected.id, inManagerList: e.target.checked },
+                      {
+                        onSuccess: () =>
+                          toast.success(
+                            e.target.checked
+                              ? `${selected.name} now shows in manager lists`
+                              : `${selected.name} no longer shows in manager lists`,
+                          ),
+                        onError: (err) => toast.error('Could not save', (err as Error).message),
+                      },
+                    )
+                  }
+                />
+                <p className="mt-1 text-xs text-slate-500">
+                  {managerListSupported
+                    ? 'Manager, reporting-manager and hiring-manager pickers list only active people with a role ticked here.'
+                    : 'Apply the manager roles database update to change this.'}
+                </p>
               </div>
 
               <div className="mb-4 flex flex-wrap gap-2 border-b border-slate-200 pb-3">

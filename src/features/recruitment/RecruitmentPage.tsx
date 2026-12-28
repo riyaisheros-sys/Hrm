@@ -48,6 +48,7 @@ import { Pagination } from '@/components/ui/Pagination'
 import { usePagination } from '@/lib/usePagination'
 import { cn } from '@/lib/cn'
 import { FALLBACK_RECRUITMENT_SOURCES, useMasterOptions } from '@/lib/masterOptions'
+import { managerOptions, useManagerCandidateIds } from '@/lib/managers'
 
 const STATUSES = ['applied', 'interview', 'selected', 'rejected', 'joined']
 const STATUS_TONE: Record<string, 'slate' | 'blue' | 'green' | 'red' | 'amber'> = {
@@ -448,6 +449,7 @@ function OpeningModal({ opening, onClose }: { opening: OpeningRow | null; onClos
   const save = useSaveOpening()
   const { data: departments = [] } = useDepartments()
   const { data: people = [] } = useActivePeople()
+  const managerIds = useManagerCandidateIds()
   const toast = useToast()
   const o = (opening ?? {}) as Record<string, unknown>
   const s = (k: string) => (o[k] == null ? '' : String(o[k]))
@@ -608,7 +610,7 @@ function OpeningModal({ opening, onClose }: { opening: OpeningRow | null; onClos
               onChange={(e) => setHiringManager(e.target.value)}
             >
               <option value="">—</option>
-              {people.map((p) => (
+              {managerOptions(people, managerIds, [hiringManager]).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.full_name || p.email}
                 </option>

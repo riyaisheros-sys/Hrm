@@ -2676,6 +2676,7 @@ export type Database = {
           created_at: string
           description: string | null
           id: string
+          in_manager_list: boolean | null
           is_system: boolean
           name: string
           slug: string
@@ -2685,6 +2686,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           id?: string
+          in_manager_list?: boolean | null
           is_system?: boolean
           name: string
           slug: string
@@ -2694,6 +2696,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           id?: string
+          in_manager_list?: boolean | null
           is_system?: boolean
           name?: string
           slug?: string
@@ -3765,6 +3768,7 @@ export type Database = {
       }
       health_check: { Args: never; Returns: string }
       is_meeting_host: { Args: { p_meeting: string }; Returns: boolean }
+      manager_candidate_ids: { Args: never; Returns: string[] }
       is_meeting_invitee: { Args: { p_meeting: string }; Returns: boolean }
       my_permissions: { Args: never; Returns: string[] }
       my_allowed_fields: {

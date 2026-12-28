@@ -74,6 +74,26 @@ export function useUpdateRole() {
   })
 }
 
+/** Show (or hide) people with this role in manager pickers. */
+export function useSetRoleManagerList() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (input: { id: string; inManagerList: boolean }) => {
+      const { data, error } = await supabase
+        .from('roles')
+        .update({ in_manager_list: input.inManagerList })
+        .eq('id', input.id)
+        .select('id')
+      if (error) throw error
+      if (!data?.length) throw new Error('Not allowed to edit roles')
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['roles'] })
+      qc.invalidateQueries({ queryKey: ['users', 'manager-candidates'] })
+    },
+  })
+}
+
 export function useDeleteRole() {
   const qc = useQueryClient()
   return useMutation({

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Pencil, Plus, Trash2, X } from 'lucide-react'
 import {
+  useAssignMembers,
   useCompanies,
   useCreateDepartment,
   useCreateTeam,
@@ -13,7 +14,8 @@ import {
   useTeams,
   useUpdateTeamManager,
 } from './hooks'
-import { useUsers } from '@/features/admin/users/hooks'
+import { useUsers, type UserRow } from '@/features/admin/users/hooks'
+import { managerOptions, useManagerCandidateIds } from '@/lib/managers'
 import {
   useDeleteDesignation,
   useDesignations,
@@ -42,10 +44,18 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 type DeptEdit = { id: string; name: string; company_id: string }
 type TeamEdit = { id: string; name: string; department_id: string }
 type PendingDelete = { kind: 'department' | 'team'; id: string; name: string }
+type MembersTarget = {
+  deptId: string
+  deptName: string
+  teamId: string | null
+  teamName: string | null
+}
 
 export function HierarchyPage() {
   const { hasPermission } = useProfile()
   const canManage = hasPermission('hierarchy.manage')
+  // Moving people between departments edits their profile (users.manage).
+  const canMembers = hasPermission('users.manage')
   const canDesignations =
     hasPermission('hierarchy.manage') ||
     hasPermission('users.manage') ||
@@ -66,6 +76,9 @@ export function HierarchyPage() {
   const { data: departments = [] } = useDepartments()
   const { data: teams = [] } = useTeams()
   const { data: users = [] } = useUsers()
+  // Inactive employees are not counted or listed as members.
+  const activeUsers = useMemo(() => users.filter((u) => u.status !== 'inactive'), [users])
+  const managerIds = useManagerCandidateIds(users)
   const updateManager = useUpdateTeamManager()
   const delDept = useDeleteDepartment()
   const delTeam = useDeleteTeam()
@@ -76,6 +89,7 @@ export function HierarchyPage() {
   const [editDept, setEditDept] = useState<DeptEdit | null>(null)
   const [editTeam, setEditTeam] = useState<TeamEdit | null>(null)
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null)
+  const [membersFor, setMembersFor] = useState<MembersTarget | null>(null)
   const [companyName, setCompanyName] = useState('')
   const [editingCompanyId, setEditingCompanyId] = useState<string | undefined>()
   const [deptFilter, setDeptFilter] = useState('')
@@ -86,24 +100,31 @@ export function HierarchyPage() {
   const emailById = useMemo(() => new Map(users.map((u) => [u.id, u.email])), [users])
   const membersByTeam = useMemo(() => {
     const map = new Map<string, typeof users>()
-    for (const u of users) {
+    for (const u of activeUsers) {
       if (!u.team_id) continue
       const arr = map.get(u.team_id) ?? []
       arr.push(u)
       map.set(u.team_id, arr)
     }
     return map
-  }, [users])
+  }, [activeUsers])
   const membersByDept = useMemo(() => {
     const map = new Map<string, typeof users>()
-    for (const u of users) {
+    for (const u of activeUsers) {
       if (!u.department_id) continue
       const arr = map.get(u.department_id) ?? []
       arr.push(u)
       map.set(u.department_id, arr)
     }
     return map
-  }, [users])
+  }, [activeUsers])
+  // Manager filter: only people who manage a sub-department.
+  const rowManagers = useMemo(() => {
+    const ids = new Set(teams.map((t) => t.reporting_manager_id).filter((id): id is string => !!id))
+    return users
+      .filter((u) => ids.has(u.id))
+      .sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email))
+  }, [teams, users])
 
   // All data denormalized to one row per (department, team) pair. A dept with
   // no team still emits one row so admins can see empty departments.
@@ -339,7 +360,7 @@ export function HierarchyPage() {
               className="w-48"
             >
               <option value="">All managers</option>
-              {users.map((u) => (
+              {rowManagers.map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.full_name || u.email}
                 </option>
@@ -494,32 +515,62 @@ export function HierarchyPage() {
                     )}
                     {visibleIds.has('members') && (
                       <Td>
-                        {r.members.length === 0 ? (
-                          <span className="text-xs text-slate-400">—</span>
-                        ) : (
-                          <div className="flex max-w-56 flex-wrap gap-1">
-                            {r.members.slice(0, 3).map((m) => (
-                              <span
-                                key={m.id}
-                                title={m.email}
-                                className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700"
-                              >
-                                {m.full_name || m.email}
-                              </span>
-                            ))}
-                            {r.members.length > 3 && (
-                              <span
-                                className="text-[11px] text-slate-500"
-                                title={r.members
-                                  .slice(3)
-                                  .map((m) => m.full_name || m.email)
-                                  .join(', ')}
-                              >
-                                +{r.members.length - 3} more
-                              </span>
-                            )}
-                          </div>
-                        )}
+                        {(() => {
+                          // A department without sub-departments lists its own people.
+                          const shown = r.teamId ? r.members : firstOfDept ? r.deptMembers : []
+                          const addButton = canMembers && (r.teamId || firstOfDept) && (
+                            <button
+                              type="button"
+                              data-testid="add-members"
+                              aria-label={`Add members to ${r.teamName ?? r.deptName}`}
+                              title={`Add members to ${r.teamName ?? r.deptName}`}
+                              onClick={() =>
+                                setMembersFor({
+                                  deptId: r.deptId,
+                                  deptName: r.deptName,
+                                  teamId: r.teamId,
+                                  teamName: r.teamName,
+                                })
+                              }
+                              className="hover:border-brand-300 hover:text-brand-600 rounded-full border border-dashed border-slate-300 px-1.5 py-0.5 text-[11px] text-slate-400"
+                            >
+                              <Plus className="inline size-3" />
+                            </button>
+                          )
+                          return shown.length === 0 ? (
+                            <div className="flex items-center gap-1">
+                              <span className="text-xs text-slate-400">—</span>
+                              {addButton}
+                            </div>
+                          ) : (
+                            <div
+                              className="flex max-w-56 flex-wrap items-center gap-1"
+                              data-testid="row-members"
+                            >
+                              {shown.slice(0, 3).map((m) => (
+                                <span
+                                  key={m.id}
+                                  title={m.email}
+                                  className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700"
+                                >
+                                  {m.full_name || m.email}
+                                </span>
+                              ))}
+                              {shown.length > 3 && (
+                                <span
+                                  className="text-[11px] text-slate-500"
+                                  title={shown
+                                    .slice(3)
+                                    .map((m) => m.full_name || m.email)
+                                    .join(', ')}
+                                >
+                                  +{shown.length - 3} more
+                                </span>
+                              )}
+                              {addButton}
+                            </div>
+                          )
+                        })()}
                       </Td>
                     )}
                     {visibleIds.has('manager') && (
@@ -539,11 +590,14 @@ export function HierarchyPage() {
                                 className="h-8 text-xs"
                               >
                                 <option value="">— None —</option>
-                                {users.map((u) => (
+                                {managerOptions(activeUsers, managerIds, [r.managerId]).map((u) => (
                                   <option key={u.id} value={u.id}>
                                     {u.full_name || u.email}
                                   </option>
                                 ))}
+                                {r.managerId && !activeUsers.some((u) => u.id === r.managerId) && (
+                                  <option value={r.managerId}>{managerName} (inactive)</option>
+                                )}
                               </Select>
                               {r.managerId && (
                                 <div className="mt-0.5 text-[11px] text-slate-400">
@@ -680,6 +734,15 @@ export function HierarchyPage() {
             setEditTeam(null)
           }}
           departments={departments}
+        />
+      )}
+      {membersFor && (
+        <AddMembersModal
+          target={membersFor}
+          users={activeUsers}
+          departments={departments}
+          teams={teams}
+          onClose={() => setMembersFor(null)}
         />
       )}
       {pendingDelete && (
@@ -1023,6 +1086,146 @@ function DesignationModal({
           </div>
         </div>
       </form>
+    </Modal>
+  )
+}
+
+/**
+ * Add employees to a sub-department (or to a department that has none). People
+ * already in another department are moved; their current place is shown.
+ */
+function AddMembersModal({
+  target,
+  users,
+  departments,
+  teams,
+  onClose,
+}: {
+  target: MembersTarget
+  users: UserRow[]
+  departments: { id: string; name: string }[]
+  teams: { id: string; name: string }[]
+  onClose: () => void
+}) {
+  const assign = useAssignMembers()
+  const toast = useToast()
+  const [search, setSearch] = useState('')
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const deptName = new Map(departments.map((d) => [d.id, d.name]))
+  const teamName = new Map(teams.map((t) => [t.id, t.name]))
+  const placeOf = (u: UserRow) =>
+    [u.department_id && deptName.get(u.department_id), u.team_id && teamName.get(u.team_id)]
+      .filter(Boolean)
+      .join(' · ')
+  const already = (u: UserRow) =>
+    target.teamId ? u.team_id === target.teamId : u.department_id === target.deptId
+  const q = search.trim().toLowerCase()
+  const candidates = users
+    .filter((u) => !already(u))
+    .filter(
+      (u) =>
+        !q || `${u.full_name ?? ''} ${u.email} ${u.employee_code ?? ''}`.toLowerCase().includes(q),
+    )
+    // People with no department first, then by name.
+    .sort(
+      (a, b) =>
+        Number(!!a.department_id) - Number(!!b.department_id) ||
+        (a.full_name || a.email).localeCompare(b.full_name || b.email),
+    )
+  const movingCount = users.filter(
+    (u) => picked.has(u.id) && u.department_id && u.department_id !== target.deptId,
+  ).length
+  const where = target.teamName ? `${target.deptName} · ${target.teamName}` : target.deptName
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Add members to ${target.teamName ?? target.deptName}`}
+      testid="add-members-modal"
+    >
+      <div className="space-y-3">
+        <Input
+          type="search"
+          aria-label="Search employees"
+          data-testid="add-members-search"
+          placeholder="Search name, email or code"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <div
+          className="max-h-72 overflow-y-auto rounded-lg border border-slate-200"
+          data-testid="add-members-list"
+        >
+          {candidates.length === 0 ? (
+            <p className="px-3 py-3 text-sm text-slate-400">
+              {q ? 'No matching employees.' : `Every active employee is already in ${where}.`}
+            </p>
+          ) : (
+            candidates.map((u) => (
+              <label
+                key={u.id}
+                className="flex cursor-pointer items-center gap-2 border-b border-slate-100 px-3 py-2 text-sm last:border-b-0 hover:bg-slate-50"
+              >
+                <input
+                  type="checkbox"
+                  className="accent-brand-600"
+                  data-testid={`add-member-opt-${u.email}`}
+                  checked={picked.has(u.id)}
+                  onChange={() =>
+                    setPicked((prev) => {
+                      const next = new Set(prev)
+                      if (next.has(u.id)) next.delete(u.id)
+                      else next.add(u.id)
+                      return next
+                    })
+                  }
+                />
+                <span className="flex-1 text-slate-800">
+                  {u.full_name || u.email}
+                  {u.employee_code && (
+                    <span className="ml-1 text-xs text-slate-400">{u.employee_code}</span>
+                  )}
+                </span>
+                <span className="text-xs text-slate-400">{placeOf(u) || 'No department'}</span>
+              </label>
+            ))
+          )}
+        </div>
+        {movingCount > 0 && (
+          <p className="text-xs text-amber-700" data-testid="add-members-moving">
+            {movingCount === 1 ? '1 person moves' : `${movingCount} people move`} here from another
+            department. Check their designation on the Users page afterwards.
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            data-testid="add-members-save"
+            disabled={picked.size === 0}
+            loading={assign.isPending}
+            onClick={() =>
+              assign.mutate(
+                { userIds: [...picked], departmentId: target.deptId, teamId: target.teamId },
+                {
+                  onSuccess: () => {
+                    toast.success(
+                      picked.size === 1 ? 'Member added' : `${picked.size} members added`,
+                      where,
+                    )
+                    onClose()
+                  },
+                  onError: (e) => toast.error('Could not add members', (e as Error).message),
+                },
+              )
+            }
+          >
+            Add {picked.size > 0 ? picked.size : ''}
+          </Button>
+        </div>
+      </div>
     </Modal>
   )
 }

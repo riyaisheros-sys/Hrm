@@ -52,6 +52,7 @@ import { PerformancePicker } from '@/features/performance/PerformancePicker'
 import { setUserPerformanceItems, useUserPerformanceItems } from '@/features/performance/hooks'
 import { useQueryClient } from '@tanstack/react-query'
 import { useColumnConfig } from '@/lib/useColumnConfig'
+import { managerOptions, useManagerCandidateIds } from '@/lib/managers'
 
 export function UsersPage() {
   const { hasPermission } = useProfile()
@@ -350,6 +351,7 @@ function EditUserModal({
   allUsers: UserRow[]
 }) {
   const { data: roles = [] } = useRoles()
+  const managerIds = useManagerCandidateIds(allUsers)
   const { data: departments = [] } = useDepartments()
   const { data: teams = [] } = useTeams()
   const { data: leaveTypes = [] } = useLeaveTypes()
@@ -627,13 +629,17 @@ function EditUserModal({
                 onChange={(e) => setManagerId(e.target.value)}
               >
                 <option value="">— None —</option>
-                {allUsers
-                  .filter((u) => u.id !== user.id)
-                  .map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.full_name || u.email}
-                    </option>
-                  ))}
+                {managerOptions(
+                  allUsers.filter(
+                    (u) => u.id !== user.id && (u.status !== 'inactive' || u.id === managerId),
+                  ),
+                  managerIds,
+                  [managerId],
+                ).map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.full_name || u.email}
+                  </option>
+                ))}
               </Select>
             </div>
             <div>

@@ -78,6 +78,8 @@ import { Textarea } from '@/components/ui/Textarea'
 import { Table, Tbody, Td, Th, Thead } from '@/components/ui/Table'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { cn } from '@/lib/cn'
+import { TaskSuggestionList } from './TaskSuggestionList'
+import { taskNamesPerGroup, taskSuggestions } from './suggestions'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { getTaskDelay, type TaskDelayState } from './delay'
 import { ModulePolicyLink } from '@/features/policy/PolicyParts'
@@ -577,18 +579,21 @@ export function TasksPage() {
         className="mb-4 grid gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7"
         data-testid="task-filter-bar"
       >
-        <div className="sm:col-span-2 lg:col-span-1 xl:col-span-2">
-          <Label htmlFor="task-search" className="text-xs text-slate-500">
-            Search
+        <div>
+          <Label htmlFor="task-nature-filter" className="text-xs text-slate-500">
+            Type
           </Label>
-          <Input
-            id="task-search"
-            data-testid="task-search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Task title or description"
+          <Select
+            id="task-nature-filter"
+            data-testid="task-nature-filter"
+            value={natureFilter}
+            onChange={(e) => setNatureFilter(e.target.value as '' | TaskNature)}
             className="h-9"
-          />
+          >
+            <option value="">New &amp; routine</option>
+            <option value="new">New tasks</option>
+            <option value="routine">Routine tasks</option>
+          </Select>
         </div>
         <div>
           <Label htmlFor="task-group-filter" className="text-xs text-slate-500">
@@ -609,6 +614,19 @@ export function TasksPage() {
             ))}
             <option value="__none">No group</option>
           </Select>
+        </div>
+        <div className="sm:col-span-2 lg:col-span-1 xl:col-span-2">
+          <Label htmlFor="task-search" className="text-xs text-slate-500">
+            Search
+          </Label>
+          <Input
+            id="task-search"
+            data-testid="task-search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Task title or description"
+            className="h-9"
+          />
         </div>
         <div>
           <Label htmlFor="task-status-filter" className="text-xs text-slate-500">
@@ -647,22 +665,6 @@ export function TasksPage() {
             <option value="high">High</option>
             <option value="medium">Medium</option>
             <option value="low">Low</option>
-          </Select>
-        </div>
-        <div>
-          <Label htmlFor="task-nature-filter" className="text-xs text-slate-500">
-            Type
-          </Label>
-          <Select
-            id="task-nature-filter"
-            data-testid="task-nature-filter"
-            value={natureFilter}
-            onChange={(e) => setNatureFilter(e.target.value as '' | TaskNature)}
-            className="h-9"
-          >
-            <option value="">New &amp; routine</option>
-            <option value="new">New tasks</option>
-            <option value="routine">Routine tasks</option>
           </Select>
         </div>
         <div>
@@ -946,6 +948,14 @@ function NewTaskModal({
   const [description, setDescription] = useState('')
   const [categoryId, setCategoryId] = useState('')
   const [nature, setNature] = useState<TaskNature>('new')
+  // Existing tasks in the chosen group, offered under the task name.
+  const { data: allTasks = [] } = useTasks()
+  const namesPerGroup = useMemo(() => taskNamesPerGroup(allTasks), [allTasks])
+  const [pickedSuggestion, setPickedSuggestion] = useState(false)
+  const suggestions = useMemo(
+    () => taskSuggestions(allTasks, categoryId, pickedSuggestion ? '' : title),
+    [allTasks, categoryId, title, pickedSuggestion],
+  )
 
   const sortedUsers = useMemo(
     () =>
@@ -1015,16 +1025,63 @@ function NewTaskModal({
           }
         }}
       >
-        <div>
-          <Label htmlFor="task-title">Task</Label>
-          <Input
-            id="task-title"
-            data-testid="task-title-input"
-            placeholder="What is the task?"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            required
-          />
+        {/* Client (28 Dec): type first, then the group, then the task, with the
+            group's existing tasks offered underneath as in Planning. */}
+        <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <TaskNaturePicker value={nature} onChange={setNature} idPrefix="task" />
+          <div>
+            <Label htmlFor="task-category">Task Group *</Label>
+            <Select
+              id="task-category"
+              data-testid="task-category-select"
+              value={categoryId}
+              onChange={(e) => setCategoryId(e.target.value)}
+              required
+            >
+              <option value="">Select a group…</option>
+              {categories
+                .slice()
+                .sort((a, b) => a.name.localeCompare(b.name))
+                .map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                    {namesPerGroup.get(category.id) ? ` (${namesPerGroup.get(category.id)})` : ''}
+                  </option>
+                ))}
+            </Select>
+            {categories.length === 0 && (
+              <p className="mt-1 text-xs text-amber-600">
+                No task groups yet — ask an admin to create one in Masters.
+              </p>
+            )}
+          </div>
+          <div>
+            <Label htmlFor="task-title">Task</Label>
+            <Input
+              id="task-title"
+              data-testid="task-title-input"
+              placeholder={categoryId ? 'Pick a task below or type a new one' : 'What is the task?'}
+              value={title}
+              onChange={(e) => {
+                setTitle(e.target.value)
+                setPickedSuggestion(false)
+              }}
+              required
+            />
+          </div>
+          {categoryId && (
+            <TaskSuggestionList
+              groupName={categories.find((c) => c.id === categoryId)?.name ?? 'this group'}
+              suggestions={suggestions}
+              typed={!!title.trim() && !pickedSuggestion}
+              selectedTitle={title}
+              onPick={(sug) => {
+                setTitle(sug.title)
+                setPickedSuggestion(true)
+                if (!description.trim() && sug.description) setDescription(sug.description)
+              }}
+            />
+          )}
         </div>
         <div>
           <Label htmlFor="task-description">Description</Label>
@@ -1062,9 +1119,6 @@ function NewTaskModal({
               <option value="high">High</option>
             </Select>
           </div>
-          <div className="col-span-2">
-            <TaskNaturePicker value={nature} onChange={setNature} idPrefix="task" />
-          </div>
           <div>
             <Label htmlFor="task-due">Due date</Label>
             <Input
@@ -1075,31 +1129,6 @@ function NewTaskModal({
               onChange={(e) => setDueDate(e.target.value)}
             />
             {dueDate && <p className="mt-1 text-xs text-slate-400">Due {formatDate(dueDate)}</p>}
-          </div>
-          <div>
-            <Label htmlFor="task-category">Task Group *</Label>
-            <Select
-              id="task-category"
-              data-testid="task-category-select"
-              value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
-              required
-            >
-              <option value="">Select a group…</option>
-              {categories
-                .slice()
-                .sort((a, b) => a.name.localeCompare(b.name))
-                .map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-            </Select>
-            {categories.length === 0 && (
-              <p className="mt-1 text-xs text-amber-600">
-                No task groups yet — ask an admin to create one in Masters.
-              </p>
-            )}
           </div>
         </div>
         <div>
@@ -1263,15 +1292,37 @@ function EditTaskModal({
           )
         }}
       >
-        <div>
-          <Label htmlFor="edit-task-title">Task</Label>
-          <Input
-            id="edit-task-title"
-            data-testid="edit-task-title-input"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            required
-          />
+        <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <TaskNaturePicker value={nature} onChange={setNature} idPrefix="edit-task" />
+          <div>
+            <Label htmlFor="edit-task-category">Task Group</Label>
+            <Select
+              id="edit-task-category"
+              data-testid="edit-task-category-select"
+              value={categoryId}
+              onChange={(e) => setCategoryId(e.target.value)}
+            >
+              <option value="">— None —</option>
+              {categories
+                .slice()
+                .sort((a, b) => a.name.localeCompare(b.name))
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </Select>
+          </div>
+          <div>
+            <Label htmlFor="edit-task-title">Task</Label>
+            <Input
+              id="edit-task-title"
+              data-testid="edit-task-title-input"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              required
+            />
+          </div>
         </div>
         <div>
           <Label htmlFor="edit-task-description">Description</Label>
@@ -1285,9 +1336,6 @@ function EditTaskModal({
           />
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <div className="col-span-2">
-            <TaskNaturePicker value={nature} onChange={setNature} idPrefix="edit-task" />
-          </div>
           <div>
             <Label htmlFor="edit-task-priority">Priority</Label>
             <Select
@@ -1310,25 +1358,6 @@ function EditTaskModal({
               value={dueDate}
               onChange={(e) => setDueDate(e.target.value)}
             />
-          </div>
-          <div>
-            <Label htmlFor="edit-task-category">Task Group</Label>
-            <Select
-              id="edit-task-category"
-              data-testid="edit-task-category-select"
-              value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
-            >
-              <option value="">— None —</option>
-              {categories
-                .slice()
-                .sort((a, b) => a.name.localeCompare(b.name))
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-            </Select>
           </div>
           {canAssign && (
             <div>
