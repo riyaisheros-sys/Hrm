@@ -4,9 +4,13 @@ import {
   DURATION_LABEL,
   useEditLeave,
   useLeaveTypes,
+  useMyBalances,
+  useMyLeaveRequests,
   type LeaveDuration,
   type LeaveRequestRow,
 } from './hooks'
+import { dayCount, leaveOptions, leaveYear } from './availability'
+import { useAuth } from '@/features/auth/auth-context'
 import { useToast } from '@/components/ui/toast-context'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
@@ -44,16 +48,36 @@ export function EditLeaveModal({
       : 0
   const days = span * DURATION_FACTOR[duration]
 
+  // Editing your own pending request follows your balance, like a new one:
+  // paid types with days left (not counting this request) and unpaid types.
+  // An approver changing someone else's leave is not limited.
+  const { user } = useAuth()
+  const own = request.user_id === user?.id && request.status === 'pending'
+  const year = leaveYear(startDate)
+  const { data: balances = [], isPending: balancesLoading } = useMyBalances(year)
+  const { data: myRequests = [], isPending: requestsLoading } = useMyLeaveRequests()
+  const checking = own && (balancesLoading || requestsLoading)
+  const options = own
+    ? leaveOptions(types, year, balances, myRequests, request.id)
+    : types.map((type) => ({ type, left: null as number | null }))
+  const chosen =
+    options.find((o) => o.type.id === leaveTypeId) ??
+    options.find((o) => !o.type.is_paid) ??
+    options[0]
+  const typeId = chosen?.type.id ?? ''
+  const overBalance = own && chosen?.left != null && days > chosen.left
+
   return (
     <Modal open onClose={onClose} title="Edit leave" testid="edit-leave-modal">
       <form
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault()
+          if (overBalance || !typeId) return
           edit.mutate(
             {
               id: request.id,
-              leaveTypeId,
+              leaveTypeId: typeId,
               startDate,
               endDate,
               duration,
@@ -82,14 +106,20 @@ export function EditLeaveModal({
             <Select
               id="el-type"
               data-testid="edit-leave-type"
-              value={leaveTypeId}
+              value={checking ? '' : typeId}
+              disabled={checking}
               onChange={(e) => setLeaveTypeId(e.target.value)}
             >
-              {types.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
+              {checking ? (
+                <option value="">Checking your balance…</option>
+              ) : (
+                options.map((o) => (
+                  <option key={o.type.id} value={o.type.id}>
+                    {o.type.name}
+                    {o.left !== null ? ` (${dayCount(o.left)} left)` : ''}
+                  </option>
+                ))
+              )}
             </Select>
           </div>
           <div>
@@ -137,6 +167,15 @@ export function EditLeaveModal({
             {approved && ' The leave balances are updated to match.'}
           </p>
         )}
+        {overBalance && chosen && (
+          <p
+            className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+            data-testid="edit-leave-over-balance"
+          >
+            You have {dayCount(chosen.left ?? 0)} of {chosen.type.name} left for {year}, and this
+            request is {dayCount(days)}. Shorten it or choose an unpaid type.
+          </p>
+        )}
         <div>
           <Label htmlFor="el-reason">Reason</Label>
           <Textarea
@@ -164,7 +203,12 @@ export function EditLeaveModal({
           <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" data-testid="save-leave-edit" loading={edit.isPending} disabled={!days}>
+          <Button
+            type="submit"
+            data-testid="save-leave-edit"
+            loading={edit.isPending}
+            disabled={!days || checking || overBalance || !typeId}
+          >
             Save
           </Button>
         </div>

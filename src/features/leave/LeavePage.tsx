@@ -29,6 +29,13 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import type { LeaveRequestRow } from './hooks'
 import { splitLeave, workingDates } from './split'
+import {
+  dayCount,
+  defaultLeaveOption,
+  leaveOptions,
+  leaveWaiting,
+  leaveYear,
+} from './availability'
 import { EditLeaveModal } from './EditLeaveModal'
 import { formatDate } from '@/lib/format'
 import { ModulePolicyLink } from '@/features/policy/PolicyParts'
@@ -226,31 +233,46 @@ function ApplyModal({ onClose }: { onClose: () => void }) {
 
   // Part paid, the rest unpaid, in one application.
   const applySplit = useApplySplitLeave()
-  const { data: balances = [] } = useMyBalances()
-  const { data: requests = [] } = useMyLeaveRequests()
+  // Balances of the year the leave starts in (this year until a date is picked).
+  const year = leaveYear(startDate)
+  const { data: balances = [], isPending: balancesLoading } = useMyBalances(year)
+  const { data: requests = [], isPending: requestsLoading } = useMyLeaveRequests()
   const { data: holidays = [], isLoading: holidaysLoading } = useHolidays()
   const [split, setSplit] = useState(false)
   const [paidDays, setPaidDays] = useState('1')
-  // Paid leave is offered first; the list order must not decide it.
-  const defaultTypeId =
-    (types.find((t) => /^paid\b/i.test(t.name.trim())) ?? types.find((t) => t.is_paid) ?? types[0])?.id
-  const type = types.find((t) => t.id === (leaveTypeId || defaultTypeId))
-  const unpaidType = types.find(
-    (t) => !t.is_paid && (t as { is_active?: boolean }).is_active !== false,
+  const checking = balancesLoading || requestsLoading
+  // Only types the employee can use: paid ones with days left, and unpaid ones
+  // (client, 30 Dec). With no paid days left, Unpaid is the only choice and is
+  // selected. The database applies the same rule when the request is saved.
+  const options = leaveOptions(types, year, balances, requests)
+  const chosen = options.find((o) => o.type.id === leaveTypeId) ?? defaultLeaveOption(options)
+  const type = chosen?.type
+  const left = chosen?.left ?? 0
+  const unpaidType = options.find((o) => !o.type.is_paid)?.type
+  const hasPaidTypes = types.some(
+    (t) => t.is_paid && (t as { is_active?: boolean }).is_active !== false,
+  )
+  const onlyUnpaid = !checking && hasPaidTypes && !options.some((o) => o.type.is_paid)
+  const paidSetUpForYear = balances.some(
+    (b) => Number(b.allocated) > 0 && types.find((t) => t.id === b.leave_type_id)?.is_paid,
   )
   const offDates = new Set(holidays.map((h) => h.holiday_date))
   const working = workingDates(startDate, endDate, offDates)
-  const balance = balances.find((b) => b.leave_type_id === type?.id)
-  const waiting = requests
-    .filter((r) => r.status === 'pending' && r.leave_type_id === type?.id)
-    .reduce((s, r) => s + Number(r.days), 0)
-  const left = balance ? Math.max(0, Number(balance.allocated) - Number(balance.used) - waiting) : 0
+  const waiting = type?.is_paid ? leaveWaiting(type.id, year, requests) : 0
+  const overBalance = !!type?.is_paid && countedDays > left
   const canSplit =
-    !!type?.is_paid && !!unpaidType && duration === 'full_day' && working.length > 1 && !holidaysLoading
+    !!type?.is_paid &&
+    !!unpaidType &&
+    duration === 'full_day' &&
+    working.length > 1 &&
+    !holidaysLoading &&
+    left >= 1
   const splitting = split && canSplit
   const paidCount = Number(paidDays)
   const paidValid = Number.isInteger(paidCount) && paidCount >= 1 && paidCount < working.length
+  const paidOver = splitting && paidValid && paidCount > left
   const parts = splitting && paidValid ? splitLeave(startDate, endDate, paidCount, offDates) : []
+  const blocked = checking || !type || (splitting ? !paidValid || paidOver : overBalance)
 
   return (
     <Modal open onClose={onClose} title="Apply for leave" testid="leave-modal">
@@ -258,9 +280,14 @@ function ApplyModal({ onClose }: { onClose: () => void }) {
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault()
+          if (!type) return
           if (splitting) {
-            if (!paidValid || !type || !unpaidType) {
+            if (!paidValid || !unpaidType) {
               toast.error('Check the paid days', `Enter 1 to ${working.length - 1}.`)
+              return
+            }
+            if (paidOver) {
+              toast.error('Not enough leave left', `You have ${dayCount(left)} of ${type.name} left.`)
               return
             }
             applySplit.mutate(
@@ -285,8 +312,12 @@ function ApplyModal({ onClose }: { onClose: () => void }) {
             )
             return
           }
+          if (overBalance) {
+            toast.error('Not enough leave left', `You have ${dayCount(left)} of ${type.name} left.`)
+            return
+          }
           apply.mutate(
-            { leaveTypeId: leaveTypeId || defaultTypeId, startDate, endDate, duration, reason },
+            { leaveTypeId: type.id, startDate, endDate, duration, reason },
             {
               onSuccess: () => {
                 toast.success('Leave applied')
@@ -300,12 +331,25 @@ function ApplyModal({ onClose }: { onClose: () => void }) {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label htmlFor="leave-type">Type</Label>
-            <Select id="leave-type" data-testid="leave-type-select" value={leaveTypeId || defaultTypeId || ''} onChange={(e) => setLeaveTypeId(e.target.value)}>
-              {types.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
+            <Select
+              id="leave-type"
+              data-testid="leave-type-select"
+              value={checking ? '' : (type?.id ?? '')}
+              disabled={checking || options.length === 0}
+              onChange={(e) => setLeaveTypeId(e.target.value)}
+            >
+              {checking ? (
+                <option value="">Checking your balance…</option>
+              ) : options.length === 0 ? (
+                <option value="">No leave type available</option>
+              ) : (
+                options.map((o) => (
+                  <option key={o.type.id} value={o.type.id}>
+                    {o.type.name}
+                    {o.left !== null ? ` (${dayCount(o.left)} left)` : ''}
+                  </option>
+                ))
+              )}
             </Select>
           </div>
           <div>
@@ -334,6 +378,31 @@ function ApplyModal({ onClose }: { onClose: () => void }) {
             <Input id="leave-end" data-testid="leave-end" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
           </div>
         </div>
+        {onlyUnpaid && (
+          <p
+            className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
+            data-testid="leave-only-unpaid"
+          >
+            {year !== new Date().getFullYear() && !paidSetUpForYear
+              ? `Paid leave for ${year} has not been set up yet, so `
+              : `You have no paid leave left for ${year}, so `}
+            {unpaidType
+              ? `only ${unpaidType.name} leave can be applied for.`
+              : 'no leave type can be applied for. Ask HR.'}
+          </p>
+        )}
+        {overBalance && countedDays > 0 && !splitting && (
+          <p
+            className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+            data-testid="leave-over-balance"
+          >
+            You have {dayCount(left)} of {type?.name} left for {year}
+            {waiting > 0 ? ` (${dayCount(waiting)} more waiting for approval)` : ''}, and this
+            request is {dayCount(countedDays)}. Shorten it
+            {canSplit ? ', tick Part paid, the rest unpaid,' : ''}
+            {unpaidType ? ` or choose ${unpaidType.name}` : ''}.
+          </p>
+        )}
         {canSplit && (
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
             <label className="flex items-center gap-2 font-medium text-slate-800">
@@ -378,9 +447,10 @@ function ApplyModal({ onClose }: { onClose: () => void }) {
                   />
                   <span className="text-xs text-slate-500">of {working.length} working days</span>
                 </div>
-                {paidValid && paidCount > left && (
-                  <p className="text-xs text-amber-700">
-                    That is more than the {left} paid day(s) you have left.
+                {paidOver && (
+                  <p className="text-xs text-red-700" data-testid="leave-paid-over">
+                    That is more than the {dayCount(left)} of {type?.name} you have left. Lower the
+                    paid days.
                   </p>
                 )}
                 {parts.length > 0 && (
@@ -417,6 +487,7 @@ function ApplyModal({ onClose }: { onClose: () => void }) {
           <Button
             type="submit"
             data-testid="submit-leave"
+            disabled={blocked}
             loading={apply.isPending || applySplit.isPending}
           >
             Submit

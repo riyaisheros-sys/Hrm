@@ -74,10 +74,11 @@ export function useMyLeaveRequests() {
   })
 }
 
-export function useMyBalances() {
+/** The signed-in user's balances for a year (this year by default). */
+export function useMyBalances(year: number = YEAR) {
   const { user } = useAuth()
   return useQuery({
-    queryKey: ['my-balances', user?.id],
+    queryKey: ['my-balances', user?.id, year],
     enabled: !!user,
     refetchInterval: 30_000,
     queryFn: async () => {
@@ -85,7 +86,7 @@ export function useMyBalances() {
         .from('leave_balances')
         .select('*, leave_type:leave_types(name)')
         .eq('user_id', user!.id)
-        .eq('year', YEAR)
+        .eq('year', year)
       if (error) throw error
       return (data ?? []) as unknown as BalanceRow[]
     },
