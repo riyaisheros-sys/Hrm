@@ -22,6 +22,7 @@ import {
   useTaskTemplates,
   type TaskTemplate,
 } from './taskMaster'
+import { syncSummary } from './syncSummary'
 
 const TYPES: { value: TaskNature; label: string; hint: string }[] = [
   { value: 'new', label: 'New tasks', hint: 'One-off work. Closes when it is done.' },
@@ -34,7 +35,8 @@ const TYPES: { value: TaskNature; label: string; hint: string }[] = [
 
 /**
  * Centralized Masters → Task master: Task type (New / Routine) → task groups
- * under it → tasks under each group → who each task is for.
+ * under it → tasks under each group → who gets each task. A task with people
+ * ticked is put into each of their Tasks lists (client, 30 Dec).
  */
 export function TaskMasterPage() {
   const { hasPermission } = useProfile()
@@ -53,12 +55,16 @@ export function TaskMasterPage() {
   const nameById = useMemo(() => new Map(users.map((u) => [u.id, u.full_name || u.email])), [users])
   const templates = useMemo(() => master?.templates ?? [], [master])
   const supported = master?.supported ?? true
+  const syncs = master?.syncs ?? true
 
   const [type, setType] = useState<TaskNature>('new')
   const [pickedGroupId, setPickedGroupId] = useState<string | null>(null)
   const groups = allGroups.filter((g) => groupFitsType(g.nature, type))
   const group = groups.find((g) => g.id === pickedGroupId) ?? groups[0] ?? null
-  const tasksIn = (groupId: string) => templates.filter((t) => t.category_id === groupId)
+  // Master tasks have their own type: a group under both types lists the
+  // ones of the type picked above.
+  const tasksIn = (groupId: string) =>
+    templates.filter((t) => t.category_id === groupId && (!syncs || t.nature === type))
   const groupTasks = group ? tasksIn(group.id) : []
 
   const setGroupType = useSetGroupType()
@@ -243,7 +249,7 @@ export function TaskMasterPage() {
                                 'Task type saved',
                                 `${group.name} is now under ${
                                   nature
-                                    ? TYPES.find((t) => t.value === nature)!.label
+                                    ? `${TYPES.find((t) => t.value === nature)!.label}; its tasks are ${TYPES.find((t) => t.value === nature)!.label.toLowerCase()} too`
                                     : 'both types'
                                 }.`,
                               ),
@@ -274,8 +280,10 @@ export function TaskMasterPage() {
                 {editing !== null && (
                   <TemplateForm
                     key={editing === 'new' ? 'new' : editing.id}
-                    groupId={group.id}
-                    groupName={group.name}
+                    group={group}
+                    groups={allGroups}
+                    type={type}
+                    syncs={syncs}
                     initial={editing === 'new' ? null : editing}
                     nextOrder={groupTasks.length + 1}
                     people={people}
@@ -319,8 +327,12 @@ export function TaskMasterPage() {
                           >
                             <Users className="size-3" />
                             {t.userIds.length === 0
-                              ? 'Everyone'
-                              : t.userIds.map((id) => nameById.get(id) ?? 'Unknown').join(', ')}
+                              ? syncs
+                                ? 'Everyone · offered in the New task form only'
+                                : 'Everyone'
+                              : `${syncs && t.is_active ? 'In Tasks for ' : ''}${t.userIds
+                                  .map((id) => nameById.get(id) ?? 'Unknown')
+                                  .join(', ')}`}
                           </p>
                         </div>
                         {canManage && supported && (
@@ -362,7 +374,10 @@ export function TaskMasterPage() {
           message={
             <p>
               Delete <span className="font-semibold text-slate-900">{deleting.title}</span> from the
-              task master? Tasks already created with this name stay as they are.
+              task master?{' '}
+              {syncs
+                ? 'Its tasks that nobody has started are removed from people’s Tasks lists. Tasks someone has accepted, started, planned or finished stay with them.'
+                : 'Tasks already created with this name stay as they are.'}
             </p>
           }
           confirmLabel="Delete"
@@ -370,8 +385,12 @@ export function TaskMasterPage() {
           onClose={() => setDeleting(null)}
           onConfirm={() =>
             removeTemplate.mutate(deleting.id, {
-              onSuccess: () => {
-                toast.success('Task deleted')
+              onSuccess: (sync) => {
+                const summary = syncSummary(sync)
+                toast.success(
+                  'Task deleted',
+                  summary ? `${deleting.title} · ${summary}` : undefined,
+                )
                 if (editing !== null && editing !== 'new' && editing.id === deleting.id)
                   setEditing(null)
                 setDeleting(null)
@@ -386,15 +405,21 @@ export function TaskMasterPage() {
 }
 
 function TemplateForm({
-  groupId,
-  groupName,
+  group,
+  groups,
+  type,
+  syncs,
   initial,
   nextOrder,
   people,
   onDone,
 }: {
-  groupId: string
-  groupName: string
+  group: { id: string; name: string; nature: string | null }
+  groups: { id: string; name: string; nature: string | null }[]
+  /** The type tab the form was opened from. */
+  type: TaskNature
+  /** The database puts master tasks into Tasks (sync update applied). */
+  syncs: boolean
   initial: TaskTemplate | null
   nextOrder: number
   people: { id: string; full_name: string | null; email: string }[]
@@ -402,6 +427,15 @@ function TemplateForm({
 }) {
   const toast = useToast()
   const save = useSaveTaskTemplate()
+  const [nature, setNature] = useState<TaskNature>(initial?.nature ?? type)
+  const [groupId, setGroupId] = useState(initial?.category_id ?? group.id)
+  const chosenGroup = groups.find((g) => g.id === groupId) ?? group
+  // A typed group fixes the task type; a group under both types lets you pick.
+  const fixedType = (chosenGroup.nature as TaskNature | null) ?? null
+  const effectiveType = fixedType ?? nature
+  const groupOptions = groups
+    .filter((g) => g.id === groupId || groupFitsType(g.nature, effectiveType))
+    .sort((a, b) => a.name.localeCompare(b.name))
   const [title, setTitle] = useState(initial?.title ?? '')
   const [description, setDescription] = useState(initial?.description ?? '')
   const [active, setActive] = useState(initial?.is_active ?? true)
@@ -431,15 +465,21 @@ function TemplateForm({
             category_id: groupId,
             title,
             description,
+            nature: syncs ? effectiveType : undefined,
             is_active: active,
             sort_order: initial?.sort_order ?? nextOrder,
             userIds: [...userIds],
           },
           {
-            onSuccess: () => {
+            onSuccess: ({ sync }) => {
+              const summary = syncSummary(sync)
+              const moved =
+                groupId !== group.id || (syncs && effectiveType !== type)
+                  ? ` · now under ${effectiveType === 'routine' ? 'Routine' : 'New'} tasks → ${chosenGroup.name}`
+                  : ''
               toast.success(
                 initial ? 'Task updated' : 'Task added',
-                `${title.trim()} · ${groupName}`,
+                `${title.trim()} · ${chosenGroup.name}${moved}${summary ? ` · ${summary}` : ''}`,
               )
               onDone()
             },
@@ -473,9 +513,52 @@ function TemplateForm({
         </div>
       </div>
 
+      {syncs && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="tm-task-type">Task type</Label>
+            {fixedType ? (
+              <p
+                id="tm-task-type"
+                data-testid="tm-task-type-fixed"
+                className="flex h-9 items-center rounded-md border border-slate-200 bg-slate-50 px-3 text-sm text-slate-600"
+              >
+                {fixedType === 'routine' ? 'Routine task' : 'New task'} (set by the group)
+              </p>
+            ) : (
+              <Select
+                id="tm-task-type"
+                data-testid="tm-task-type"
+                value={nature}
+                onChange={(e) => setNature(e.target.value as TaskNature)}
+              >
+                <option value="new">New task</option>
+                <option value="routine">Routine task</option>
+              </Select>
+            )}
+          </div>
+          <div>
+            <Label htmlFor="tm-task-group">Task group</Label>
+            <Select
+              id="tm-task-group"
+              data-testid="tm-task-group"
+              value={groupId}
+              onChange={(e) => setGroupId(e.target.value)}
+            >
+              {groupOptions.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                  {g.nature ? '' : ' (both types)'}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </div>
+      )}
+
       <div>
         <div className="mb-1 flex items-center justify-between gap-2">
-          <Label className="mb-0">Who sees this task</Label>
+          <Label className="mb-0">{syncs ? 'Who gets this task' : 'Who sees this task'}</Label>
           <span className="text-[11px] text-slate-500" data-testid="tm-task-users-summary">
             {userIds.size === 0 ? 'Everyone (no one ticked)' : `${userIds.size} selected`}
             {userIds.size > 0 && (
@@ -514,6 +597,13 @@ function TemplateForm({
           ))}
           {shown.length === 0 && <p className="py-1 text-xs text-slate-400">No one matches.</p>}
         </div>
+        {syncs && (
+          <p className="mt-1 text-[11px] text-slate-500" data-testid="tm-task-users-hint">
+            {userIds.size === 0
+              ? 'With no one ticked, the task is only offered in the New task form. Nobody gets it in Tasks.'
+              : 'Each ticked person gets this task in their Tasks list, with their own status and progress. Unticking someone removes their task only if they have not started it.'}
+          </p>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -525,7 +615,9 @@ function TemplateForm({
             onChange={(e) => setActive(e.target.checked)}
             className="text-brand-600 size-4 rounded border-slate-300"
           />
-          Active (shown in the New task form)
+          {syncs
+            ? 'Active (in Tasks and the New task form)'
+            : 'Active (shown in the New task form)'}
         </label>
         <div className="flex gap-2">
           <Button type="button" size="sm" variant="outline" onClick={onDone}>

@@ -24,6 +24,7 @@ import {
   Undo2,
   Users as UsersIcon,
   X,
+  ListChecks,
 } from 'lucide-react'
 import {
   useCreateStatus,
@@ -319,6 +320,7 @@ export function TasksPage() {
                 <FolderOpen className="size-3" /> {t.category.name}
               </span>
             )}
+            {t.template_id && <TaskMasterBadge />}
             <Badge
               tone={PRIORITY_TONE[t.priority as keyof typeof PRIORITY_TONE]}
               data-testid="task-priority"
@@ -816,6 +818,7 @@ export function TasksPage() {
                           <FolderOpen className="size-3" /> {first.category.name}
                         </span>
                       )}
+                      {first.template_id && <TaskMasterBadge />}
                       <Badge tone={PRIORITY_TONE[first.priority as keyof typeof PRIORITY_TONE]}>
                         {first.priority}
                       </Badge>
@@ -970,15 +973,16 @@ function NewTaskModal({
   const masterCount = useMemo(() => {
     const counts = new Map<string, number>()
     for (const t of master?.templates ?? []) {
-      if (t.is_active) counts.set(t.category_id, (counts.get(t.category_id) ?? 0) + 1)
+      if (t.is_active && t.nature === nature)
+        counts.set(t.category_id, (counts.get(t.category_id) ?? 0) + 1)
     }
     return counts
-  }, [master])
+  }, [master, nature])
   const masterSuggestions = useMemo((): TaskSuggestion[] => {
     const q = pickedSuggestion ? '' : title.trim().toLowerCase()
     const nameOf = new Map(users.map((u) => [u.id, u.full_name || u.email]))
     return (master?.templates ?? [])
-      .filter((t) => t.is_active && t.category_id === categoryId)
+      .filter((t) => t.is_active && t.category_id === categoryId && t.nature === nature)
       .filter((t) => !q || t.title.toLowerCase().includes(q))
       .map((t) => ({
         title: t.title,
@@ -2620,5 +2624,18 @@ function RoutineActions({
         />
       )}
     </>
+  )
+}
+
+/** Marks a task that was put into Tasks from Centralized Masters → Task master. */
+function TaskMasterBadge() {
+  return (
+    <span
+      data-testid="task-from-master"
+      title="Added from Centralized Masters → Task master. Its name, description, type and group follow the master while it is open."
+      className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-emerald-700"
+    >
+      <ListChecks className="size-3" /> Task master
+    </span>
   )
 }

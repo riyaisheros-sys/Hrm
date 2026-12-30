@@ -3143,6 +3143,7 @@ export type Database = {
           description: string | null
           id: string
           is_active: boolean
+          nature: string
           sort_order: number
           title: string
           updated_at: string
@@ -3154,6 +3155,7 @@ export type Database = {
           description?: string | null
           id?: string
           is_active?: boolean
+          nature?: string
           sort_order?: number
           title: string
           updated_at?: string
@@ -3165,6 +3167,7 @@ export type Database = {
           description?: string | null
           id?: string
           is_active?: boolean
+          nature?: string
           sort_order?: number
           title?: string
           updated_at?: string
@@ -3240,6 +3243,7 @@ export type Database = {
           remarks: string | null
           status_id: string
           task_type: string
+          template_id: string | null
           title: string
           updated_at: string
           completed_at: string | null
@@ -3265,6 +3269,7 @@ export type Database = {
           remarks?: string | null
           status_id: string
           task_type?: string
+          template_id?: string | null
           title: string
           updated_at?: string
           completed_at?: string | null
@@ -3290,6 +3295,7 @@ export type Database = {
           remarks?: string | null
           status_id?: string
           task_type?: string
+          template_id?: string | null
           title?: string
           updated_at?: string
           completed_at?: string | null
@@ -3838,6 +3844,8 @@ export type Database = {
       is_meeting_host: { Args: { p_meeting: string }; Returns: boolean }
       manager_candidate_ids: { Args: never; Returns: string[] }
       set_task_template_users: { Args: { tid: string; uids: string[] }; Returns: undefined }
+      sync_task_template: { Args: { tid: string }; Returns: Json }
+      delete_task_template: { Args: { tid: string }; Returns: Json }
       task_template_for_me: { Args: { tid: string }; Returns: boolean }
       is_meeting_invitee: { Args: { p_meeting: string }; Returns: boolean }
       my_permissions: { Args: never; Returns: string[] }
