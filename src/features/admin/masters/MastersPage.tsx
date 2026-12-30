@@ -31,6 +31,7 @@ import { useToast } from '@/components/ui/toast-context'
 import { formatDateTime } from '@/lib/format'
 import { ColumnChips } from '@/components/ui/ColumnChips'
 import { useColumnConfig } from '@/lib/useColumnConfig'
+import { HeadingColourCard } from './HeadingColourCard'
 
 /**
  * Every master lives in exactly one module. The UI groups them by module so
@@ -469,6 +470,8 @@ export function MastersPage() {
         }
       />
 
+      <HeadingColourCard />
+
       <div
         data-testid="master-module-map"
         className="mb-4 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs sm:grid-cols-2 lg:grid-cols-3"
@@ -607,7 +610,7 @@ export function MastersPage() {
         <Thead>
           <tr>
             {colConfig.visible.map((c) => {
-              const color = colConfig.colorOf(c.id)
+              const color = colConfig.headingColorOf(c.id)
               return (
                 <Th
                   key={c.id}

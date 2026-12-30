@@ -121,7 +121,7 @@ export function UsersPage() {
           <Thead>
             <tr>
               {colConfig.visible.map((c) => {
-                const color = colConfig.colorOf(c.id)
+                const color = colConfig.headingColorOf(c.id)
                 return c.id === 'sno' ? (
                   <Th key={c.id} className="w-10" style={color ? { color } : undefined}>
                     {c.label}

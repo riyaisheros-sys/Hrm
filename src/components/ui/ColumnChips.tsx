@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronDown, Columns3, Palette, RotateCcw } from 'lucide-react'
 import { cn } from '@/lib/cn'
+import { DEFAULT_HEADING_BG, headingTextColour } from '@/lib/appearance'
 import type { ColumnDef } from '@/lib/useColumnConfig'
 
 const SWATCHES = [
@@ -37,6 +38,10 @@ export function ColumnChips({
     setColor: (id: string, color: string | null) => void
     clearColors?: () => void
     colorOf: (id: string) => string | undefined
+    /** Colour the table actually paints (falls back when unreadable). */
+    headingColorOf?: (id: string) => string | undefined
+    /** Background of the table headings (platform colour or default). */
+    headingBg?: string
     reset: () => void
   }
   title?: string
@@ -342,17 +347,37 @@ function HeadingColours({ config, testid }: { config: ChipsConfig; testid: strin
           <div className="max-h-[60vh] space-y-1 overflow-y-auto">
             {ordered.map((c) => {
               const value = config.colorOf(c.id)
+              // Preview on the real heading background, in the colour the
+              // table will actually use.
+              const bg = config.headingBg
+              const shown = config.headingColorOf ? config.headingColorOf(c.id) : value
+              const unreadable = !!value && !shown
               return (
                 <div
                   key={c.id}
                   className="flex items-center justify-between gap-3 rounded-md px-1 py-1 hover:bg-slate-50"
                   data-testid={`${testid}-colour-row-${c.id}`}
                 >
-                  <span
-                    className="min-w-0 truncate text-xs font-semibold tracking-wide uppercase"
-                    style={{ color: value || '#64748b' }}
-                  >
-                    {c.label}
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span
+                      className="min-w-0 truncate rounded px-1.5 py-0.5 text-xs font-semibold tracking-wide uppercase"
+                      style={{
+                        color:
+                          shown || (bg && bg !== DEFAULT_HEADING_BG ? headingTextColour(bg) : '#64748b'),
+                        backgroundColor: bg,
+                      }}
+                    >
+                      {c.label}
+                    </span>
+                    {unreadable && (
+                      <span
+                        className="shrink-0 text-[10px] text-amber-700"
+                        data-testid={`${testid}-colour-unreadable-${c.id}`}
+                        title="This colour is too close to the table heading colour, so the heading uses the standard text colour."
+                      >
+                        not readable
+                      </span>
+                    )}
                   </span>
                   <div className="flex shrink-0 items-center gap-1">
                     {SWATCHES.map((hex) => (

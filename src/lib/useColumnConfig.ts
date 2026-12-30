@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { DEFAULT_HEADING_BG, readableOn, useHeadingColour } from '@/lib/appearance'
 
 /**
  * Per-page column visibility + ordering, persisted to localStorage.
@@ -143,5 +144,26 @@ export function useColumnConfig(page: string, all: ColumnDef[]) {
     return pref.colors?.[id]
   }
 
-  return { pref, visible, toggle, move, reset, setColor, clearColors, colorOf, all }
+  // The colour to paint a heading with: the chosen one, unless it would not
+  // read on the heading background (e.g. dark grey on a navy platform colour),
+  // in which case the heading keeps its standard readable text colour.
+  const headingBg = useHeadingColour().data?.colour ?? DEFAULT_HEADING_BG
+  function headingColorOf(id: string): string | undefined {
+    const chosen = pref.colors?.[id]
+    return chosen && readableOn(chosen, headingBg) ? chosen : undefined
+  }
+
+  return {
+    pref,
+    visible,
+    toggle,
+    move,
+    reset,
+    setColor,
+    clearColors,
+    colorOf,
+    headingColorOf,
+    headingBg,
+    all,
+  }
 }

@@ -407,7 +407,7 @@ export function HierarchyPage() {
             <Thead>
               <tr>
                 {colConfig.visible.map((c) => {
-                  const color = colConfig.colorOf(c.id)
+                  const color = colConfig.headingColorOf(c.id)
                   return c.id === 'sno' || c.id === 'actions' ? (
                     <Th
                       key={c.id}

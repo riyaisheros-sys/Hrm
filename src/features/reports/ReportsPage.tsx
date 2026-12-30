@@ -634,7 +634,7 @@ export function ReportsPage() {
             <Thead>
               <tr>
                 {visibleColumns.map((c) => {
-                  const color = colConfig.colorOf(c.key)
+                  const color = colConfig.headingColorOf(c.key)
                   const active = sort?.key === c.key
                   const dir = active ? sort!.dir : null
                   return (
@@ -651,7 +651,7 @@ export function ReportsPage() {
                                 : { key: c.key, dir: 'asc' },
                           )
                         }
-                        className="inline-flex items-center gap-1 hover:text-slate-900"
+                        className="inline-flex items-center gap-1 hover:opacity-75"
                       >
                         {c.label}
                         {dir === 'asc' && <span className="text-[10px]">▲</span>}
