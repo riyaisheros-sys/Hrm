@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/features/auth/auth-context'
+import { normaliseHeadingColours, type HeadingColourMap } from '@/lib/appearance'
 
 export type SidebarMode = 'admin' | 'employee'
 
@@ -14,7 +15,12 @@ export interface SidebarPreferences {
   itemGroups: Record<string, string>
   /** The user's own named sections (ids start with `sec_`). */
   sections: SidebarSection[]
+  /** Section heading colours: section id → text / highlight colour. */
+  headingColors: HeadingColourMap
 }
+
+/** Sections every sidebar has (see sidebar-groups). */
+const BUILT_IN_SECTIONS = new Set(['home', 'entries', 'reports'])
 
 export interface SidebarSection {
   id: string
@@ -32,6 +38,7 @@ const defaults = (ids: string[]): SidebarPreferences => ({
   collapsedGroups: [],
   itemGroups: {},
   sections: [],
+  headingColors: {},
 })
 
 export function normalizeSidebarPreferences(
@@ -71,6 +78,11 @@ export function normalizeSidebarPreferences(
     if (group.startsWith('sec_') && !sectionIds.has(group)) continue
     itemGroups[id] = group
   }
+  // Colours of deleted sections are dropped.
+  const headingColors = normaliseHeadingColours(
+    value?.headingColors,
+    (id) => BUILT_IN_SECTIONS.has(id) || sectionIds.has(id),
+  )
   return {
     order,
     hidden,
@@ -78,6 +90,7 @@ export function normalizeSidebarPreferences(
     collapsedGroups,
     itemGroups,
     sections,
+    headingColors,
   }
 }
 
@@ -143,8 +156,12 @@ export function useSidebarPreferences(mode: SidebarMode, ids: string[]) {
         console.warn('Could not load cloud sidebar preferences; using this device.', error.message)
         return normalizeSidebarPreferences(ids, local)
       }
-      // item_groups / custom_sections are newer than the generated types.
-      const extra = data as { item_groups?: unknown; custom_sections?: unknown } | null
+      // item_groups / custom_sections / heading_colors are newer than the generated types.
+      const extra = data as {
+        item_groups?: unknown
+        custom_sections?: unknown
+        heading_colors?: unknown
+      } | null
       const remote = data
         ? {
             order: data.item_order,
@@ -153,6 +170,9 @@ export function useSidebarPreferences(mode: SidebarMode, ids: string[]) {
             collapsedGroups: data.collapsed_groups ?? [],
             itemGroups: (extra?.item_groups ?? local?.itemGroups ?? {}) as Record<string, string>,
             sections: (extra?.custom_sections ?? local?.sections ?? []) as SidebarSection[],
+            headingColors: (extra?.heading_colors ??
+              local?.headingColors ??
+              {}) as HeadingColourMap,
           }
         : local
       const normalized = normalizeSidebarPreferences(ids, remote)
@@ -174,14 +194,22 @@ export function useSidebarPreferences(mode: SidebarMode, ids: string[]) {
         collapsed: normalized.collapsed,
         collapsed_groups: normalized.collapsedGroups,
       }
-      let { error } = await supabase.from('sidebar_preferences').upsert(
-        {
-          ...row,
-          item_groups: normalized.itemGroups,
-          custom_sections: normalized.sections,
-        } as typeof row,
-        { onConflict: 'user_id,view_mode' },
-      )
+      const withSections = {
+        ...row,
+        item_groups: normalized.itemGroups,
+        custom_sections: normalized.sections,
+      }
+      let { error } = await supabase
+        .from('sidebar_preferences')
+        .upsert({ ...withSections, heading_colors: normalized.headingColors } as typeof row, {
+          onConflict: 'user_id,view_mode',
+        })
+      // Before the heading colours update is on the database, keep the rest synced
+      // (the colours stay on this device until then).
+      if (error && /heading_colors/.test(error.message))
+        ({ error } = await supabase
+          .from('sidebar_preferences')
+          .upsert(withSections as typeof row, { onConflict: 'user_id,view_mode' }))
       // Before the sections update is on the database, keep the rest synced.
       if (error && /item_groups|custom_sections/.test(error.message))
         ({ error } = await supabase

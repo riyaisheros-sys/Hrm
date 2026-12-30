@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Download,
   GripVertical,
+  Palette,
   Pencil,
   Plus,
   RotateCcw,
@@ -33,6 +34,14 @@ import { formatDateTime } from '@/lib/format'
 import { ColumnChips } from '@/components/ui/ColumnChips'
 import { useColumnConfig } from '@/lib/useColumnConfig'
 import { HeadingColourCard } from './HeadingColourCard'
+import { SectionHeadingColoursCard } from './SectionHeadingColours'
+import {
+  MASTERS_HEADING_PAGE_BG,
+  mastersHeadingKey,
+  useMastersHeadingColours,
+} from './useMastersHeadingColours'
+import { headingColourStyle } from '@/lib/appearance'
+import { cn } from '@/lib/cn'
 
 /**
  * Every master lives in exactly one module. The UI groups them by module so
@@ -324,6 +333,11 @@ function MastersView() {
   const [draggedId, setDraggedId] = useState<string | null>(null)
   // Display headings: show / hide, re-order and colour the table headings.
   const colConfig = useColumnConfig('masters', MASTER_COLS)
+  // Section heading colours (People, Tasks, …), one set for everyone.
+  const headingColours = useMastersHeadingColours(MODULES[0])
+  const sectionHeadingStyle = (mod: string) =>
+    headingColourStyle(headingColours.colours[mastersHeadingKey(mod)], MASTERS_HEADING_PAGE_BG)
+      .style
   const importRef = useRef<HTMLInputElement>(null)
   const { data: items = [] } = useMasterItems(kind)
   const { data: audit = [] } = useMasterAudit()
@@ -519,6 +533,7 @@ function MastersView() {
       />
 
       {!focused && <HeadingColourCard />}
+      {!focused && <SectionHeadingColoursCard state={headingColours} sections={MODULES} />}
 
       {!focused && (
         <div
@@ -532,9 +547,36 @@ function MastersView() {
                 key={mod}
                 data-testid={`master-module-${mod.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
               >
-                <div className="mb-1 font-semibold tracking-wide text-slate-500 uppercase">
-                  {mod}
-                </div>
+                {headingColours.editing ? (
+                  <button
+                    type="button"
+                    data-testid="master-module-heading"
+                    data-section={mod}
+                    title={`Colour the ${mod} heading`}
+                    onClick={() => headingColours.select(mod)}
+                    style={sectionHeadingStyle(mod)}
+                    className={cn(
+                      'mb-1 flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold tracking-wide text-slate-500 uppercase ring-offset-1 hover:ring-1 hover:ring-slate-300',
+                      headingColours.selected === mod && 'ring-brand-500 ring-2',
+                    )}
+                  >
+                    {mod}
+                    <Palette className="size-3 opacity-70" />
+                  </button>
+                ) : (
+                  <div
+                    data-testid="master-module-heading"
+                    data-section={mod}
+                    style={sectionHeadingStyle(mod)}
+                    className={cn(
+                      'mb-1 font-semibold tracking-wide text-slate-500 uppercase',
+                      headingColours.colours[mastersHeadingKey(mod)]?.bg &&
+                        'inline-block rounded px-1.5 py-0.5',
+                    )}
+                  >
+                    {mod}
+                  </div>
+                )}
                 <ul className="space-y-1">
                   {children.map((child) =>
                     child.kind === 'simple' ? (
@@ -584,7 +626,16 @@ function MastersView() {
               <ArrowLeft className="size-4" /> All masters
             </Button>
             <div className="text-sm">
-              <span className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+              <span
+                data-testid="master-focus-module"
+                style={kindMeta ? sectionHeadingStyle(kindMeta.module) : undefined}
+                className={cn(
+                  'text-xs font-semibold tracking-wide text-slate-500 uppercase',
+                  kindMeta &&
+                    headingColours.colours[mastersHeadingKey(kindMeta.module)]?.bg &&
+                    'rounded px-1.5 py-0.5',
+                )}
+              >
                 {kindMeta?.module}
               </span>
               <span className="mx-1.5 text-slate-300">/</span>

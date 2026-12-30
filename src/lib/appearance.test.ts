@@ -2,9 +2,12 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   applyHeadingColour,
   DEFAULT_HEADING_BG,
+  headingColourStyle,
   headingTextColour,
   normaliseColour,
+  normaliseHeadingColours,
   readableOn,
+  withHeadingColour,
 } from './appearance'
 
 describe('table heading colour', () => {
@@ -44,5 +47,61 @@ describe('per-heading colour readability', () => {
     expect(readableOn('#fbbf24', '#1e3a8a')).toBe(true) // amber on navy
     expect(readableOn('#1f2937', DEFAULT_HEADING_BG)).toBe(true)
     expect(readableOn('#fde68a', DEFAULT_HEADING_BG)).toBe(false) // pale yellow on grey-white
+  })
+})
+
+describe('individual heading colours', () => {
+  it('keeps only valid colours and allowed keys', () => {
+    expect(
+      normaliseHeadingColours(
+        {
+          'masters:People': { text: '#4F46E5', bg: 'nope' },
+          'masters:Tasks': { text: null, bg: '#fde68a' },
+          'masters:Leave': { text: 'blue', bg: null },
+          other: { text: '#000000' },
+        },
+        (key) => key.startsWith('masters:'),
+      ),
+    ).toEqual({
+      'masters:People': { text: '#4f46e5', bg: null },
+      'masters:Tasks': { text: null, bg: '#fde68a' },
+    })
+    expect(normaliseHeadingColours(null)).toEqual({})
+    expect(normaliseHeadingColours(['#000000'])).toEqual({})
+  })
+
+  it('sets one heading without touching the others, and removes it when cleared', () => {
+    const start = { 'masters:People': { text: '#4f46e5', bg: null } }
+    const withTasks = withHeadingColour(start, 'masters:Tasks', { text: null, bg: '#fde68a' })
+    expect(withTasks).toEqual({
+      'masters:People': { text: '#4f46e5', bg: null },
+      'masters:Tasks': { text: null, bg: '#fde68a' },
+    })
+    expect(withHeadingColour(withTasks, 'masters:People', { text: null, bg: null })).toEqual({
+      'masters:Tasks': { text: null, bg: '#fde68a' },
+    })
+  })
+
+  it('keeps heading text readable', () => {
+    // Chosen text on a fitting highlight is kept.
+    expect(headingColourStyle({ text: '#15803d', bg: '#bbf7d0' }, '#ffffff')).toEqual({
+      unreadable: false,
+      style: { color: '#15803d', backgroundColor: '#bbf7d0' },
+    })
+    // Indigo text on a navy highlight is swapped for white.
+    expect(headingColourStyle({ text: '#4f46e5', bg: '#1e3a8a' }, '#ffffff')).toEqual({
+      unreadable: true,
+      style: { color: '#ffffff', backgroundColor: '#1e3a8a' },
+    })
+    // Highlight only: dark text on light, white on dark.
+    expect(headingColourStyle({ text: null, bg: '#fde68a' }, '#ffffff').style?.color).toBe(
+      '#1e293b',
+    )
+    expect(headingColourStyle({ text: null, bg: '#0f766e' }, '#ffffff').style?.color).toBe(
+      '#ffffff',
+    )
+    // Pale text on the white page is not readable.
+    expect(headingColourStyle({ text: '#fde68a', bg: null }, '#ffffff').unreadable).toBe(true)
+    expect(headingColourStyle(undefined, '#ffffff')).toEqual({ unreadable: false })
   })
 })

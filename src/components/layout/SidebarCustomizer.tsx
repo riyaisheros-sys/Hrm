@@ -10,6 +10,7 @@ import {
   Pencil,
   Plus,
   Trash2,
+  Palette,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import {
@@ -23,6 +24,8 @@ import { sectionOf, sectionsFor } from './sidebar-groups'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/cn'
+import { HeadingColourPicker } from '@/components/ui/HeadingColourPicker'
+import { headingColourStyle, withHeadingColour } from '@/lib/appearance'
 
 export interface CustomizableSidebarItem {
   id: string
@@ -74,6 +77,9 @@ export function SidebarCustomizer({
     .filter((group) => group.items.length > 0 || group.custom)
   const [newSection, setNewSection] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; label: string } | null>(null)
+  // Section whose heading colour is being picked (client, 30 Dec).
+  const [colouring, setColouring] = useState<string | null>(null)
+  const colouredCount = Object.keys(draft.headingColors).length
 
   function moveToSection(id: string, sectionId: string) {
     setDraft((current) => {
@@ -159,7 +165,8 @@ export function SidebarCustomizer({
               <h3 className="text-sm font-semibold text-slate-900">Modules</h3>
               <p className="text-xs text-slate-500">
                 Drag to reorder or into another section, or pick a section for a tab. Click a
-                section header to collapse it in the sidebar.
+                section header to collapse it in the sidebar. Use the palette to colour a section
+                heading (only in your sidebar).
               </p>
             </div>
             <button
@@ -227,7 +234,11 @@ export function SidebarCustomizer({
                         aria-expanded={!groupCollapsed}
                         data-testid={`sidebar-customizer-group-toggle-${group.id}`}
                         onClick={() => toggleGroup(group.id)}
-                        className="flex flex-1 items-center justify-between rounded-md px-1 pb-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase hover:text-slate-700"
+                        style={headingColourStyle(draft.headingColors[group.id], '#ffffff').style}
+                        className={cn(
+                          'flex flex-1 items-center justify-between rounded-md px-1 pb-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase hover:text-slate-700',
+                          draft.headingColors[group.id]?.bg && 'px-2 pt-1',
+                        )}
                       >
                         <span>{group.label}</span>
                         <ChevronDown
@@ -236,6 +247,23 @@ export function SidebarCustomizer({
                             groupCollapsed && '-rotate-90',
                           )}
                         />
+                      </button>
+                    )}
+                    {group.id !== 'home' && renaming?.id !== group.id && (
+                      <button
+                        type="button"
+                        aria-label={`Colour of the ${group.label} heading`}
+                        aria-expanded={colouring === group.id}
+                        data-testid={`sidebar-section-colour-${group.id}`}
+                        className={cn(
+                          'rounded p-1 hover:bg-slate-100 hover:text-slate-700',
+                          colouring === group.id || draft.headingColors[group.id]
+                            ? 'text-brand-600'
+                            : 'text-slate-400',
+                        )}
+                        onClick={() => setColouring(colouring === group.id ? null : group.id)}
+                      >
+                        <Palette className="size-3" />
                       </button>
                     )}
                     {group.custom && renaming?.id !== group.id && (
@@ -261,6 +289,26 @@ export function SidebarCustomizer({
                       </>
                     )}
                   </div>
+                  {colouring === group.id && (
+                    <div className="mb-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                      <HeadingColourPicker
+                        label={group.label}
+                        value={draft.headingColors[group.id]}
+                        pageBackground="#ffffff"
+                        testid={`sidebar-colour-picker-${group.id}`}
+                        onChange={(colour) =>
+                          setDraft((current) => ({
+                            ...current,
+                            headingColors: withHeadingColour(
+                              current.headingColors,
+                              group.id,
+                              colour,
+                            ),
+                          }))
+                        }
+                      />
+                    </div>
+                  )}
                   {group.items.length === 0 && (
                     <p className="rounded-lg border border-dashed border-slate-300 px-2 py-3 text-center text-xs text-slate-400">
                       Drag tabs here or pick this section on a tab. Deleting the section puts its
@@ -456,11 +504,23 @@ export function SidebarCustomizer({
                   collapsedGroups: [],
                   itemGroups: {},
                   sections: [],
+                  headingColors: {},
                 })
               }
             >
               <PanelLeftClose className="size-4" /> Reset default
             </Button>
+            {colouredCount > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-testid="sidebar-reset-colours"
+                onClick={() => setDraft((current) => ({ ...current, headingColors: {} }))}
+              >
+                <Palette className="size-4" /> Reset heading colours
+              </Button>
+            )}
           </div>
           <div className="flex gap-2">
             <Button type="button" variant="outline" onClick={onClose}>

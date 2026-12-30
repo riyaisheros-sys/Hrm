@@ -20,6 +20,24 @@ describe('sidebar preferences', () => {
       collapsedGroups: [],
       itemGroups: {},
       sections: [],
+      headingColors: {},
+    })
+  })
+
+  it('keeps heading colours of existing sections only, with valid colours', () => {
+    const prefs = normalizeSidebarPreferences(['dashboard', 'tasks'], {
+      sections: [{ id: 'sec_hr12345', label: 'HR' }],
+      headingColors: {
+        entries: { text: '#15803D', bg: '#bbf7d0' },
+        reports: { text: 'red', bg: null },
+        sec_hr12345: { text: null, bg: '#e9d5ff' },
+        sec_gone12345: { text: '#000000', bg: null },
+        bogus: { text: '#000000', bg: null },
+      } as never,
+    })
+    expect(prefs.headingColors).toEqual({
+      entries: { text: '#15803d', bg: '#bbf7d0' },
+      sec_hr12345: { text: null, bg: '#e9d5ff' },
     })
   })
 

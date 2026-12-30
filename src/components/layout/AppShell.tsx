@@ -42,7 +42,7 @@ import { useViewMode } from '@/features/view-mode/view-mode-context'
 import { HealthBadge } from '@/features/health/HealthBadge'
 import { SidebarCustomizer } from './SidebarCustomizer'
 import { useSidebarPreferences } from './sidebar-preferences'
-import { useApplyHeadingColour } from '@/lib/appearance'
+import { headingColourStyle, useApplyHeadingColour } from '@/lib/appearance'
 import { NewVersionBanner } from './NewVersionBanner'
 import {
   groupForNav,
@@ -382,6 +382,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                           : [...preferences.collapsedGroups, group.id],
                       })
                     }
+                    style={headingColourStyle(preferences.headingColors[group.id], '#ffffff').style}
                     className="flex w-full items-center justify-between rounded-md px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 hover:bg-slate-50 hover:text-slate-700"
                   >
                     <span>{group.label}</span>
