@@ -13,8 +13,11 @@ export function TaskSuggestionList({
   typed,
   selectedTitle,
   onPick,
+  fromMaster = false,
 }: {
   groupName: string
+  /** True when the list comes from Centralized Masters → Task master. */
+  fromMaster?: boolean
   suggestions: TaskSuggestion[]
   /** True when the list is narrowed by the typed name. */
   typed: boolean
@@ -23,10 +26,11 @@ export function TaskSuggestionList({
 }) {
   const selected = selectedTitle.trim().toLowerCase()
   return (
-    <div data-testid="task-suggestions">
+    <div data-testid="task-suggestions" data-source={fromMaster ? 'master' : 'history'}>
       <p className="mb-1 text-xs text-slate-500">
         {typed ? 'Matching tasks' : 'Tasks'} in <span className="font-medium">{groupName}</span>
-        {suggestions.length > 0 && ` (${suggestions.length})`} · pick one or type a new name
+        {suggestions.length > 0 && ` (${suggestions.length})`}
+        {fromMaster ? ' from the task master · pick one' : ' · pick one or type a new name'}
       </p>
       <div className="max-h-40 overflow-y-auto rounded-lg border border-slate-200 bg-white">
         {suggestions.length === 0 ? (
@@ -57,11 +61,17 @@ export function TaskSuggestionList({
                 )}
                 <span
                   className="max-w-[45%] shrink-0 truncate text-[11px] text-slate-400"
-                  title={s.people.join(', ')}
+                  title={s.forWhom ?? s.people.join(', ')}
                 >
-                  {s.open > 0 ? `${s.open} open` : 'done'}
-                  {s.people.length > 0 && ` · ${s.people.slice(0, 2).join(', ')}`}
-                  {s.people.length > 2 && ` +${s.people.length - 2}`}
+                  {s.forWhom !== undefined ? (
+                    `for ${s.forWhom}`
+                  ) : (
+                    <>
+                      {s.open > 0 ? `${s.open} open` : 'done'}
+                      {s.people.length > 0 && ` · ${s.people.slice(0, 2).join(', ')}`}
+                      {s.people.length > 2 && ` +${s.people.length - 2}`}
+                    </>
+                  )}
                 </span>
               </button>
             )

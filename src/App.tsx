@@ -12,6 +12,7 @@ import { AuditPage } from '@/features/admin/audit/AuditPage'
 import { PunchPage } from '@/features/attendance/PunchPage'
 import { AttendanceMonitorPage } from '@/features/attendance/AttendanceMonitorPage'
 import { TasksPage } from '@/features/tasks/TasksPage'
+import { TaskMasterPage } from '@/features/tasks/TaskMasterPage'
 import { PlanningPage } from '@/features/planning/PlanningPage'
 import { PlanningAdminPage } from '@/features/planning/PlanningAdminPage'
 import { LeavePage } from '@/features/leave/LeavePage'
@@ -299,6 +300,14 @@ export function App() {
           element={
             <RequirePermission perm={['roles.view', 'roles.manage']}>
               <RolesPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/admin/task-master"
+          element={
+            <RequirePermission perm={['tasks.manage', 'tasks.assign']}>
+              <TaskMasterPage />
             </RequirePermission>
           }
         />

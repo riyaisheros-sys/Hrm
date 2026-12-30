@@ -95,6 +95,7 @@ export const MASTERS_ONLY_NAV: Record<string, string> = {
   'nav-employee-panel': '/admin/employee-panel',
   'nav-workflows': '/admin/workflows',
   'nav-onboarding': '/admin/onboarding',
+  'nav-task-master': '/admin/task-master',
 }
 export const MASTERS_PERMISSION = 'users.manage'
 

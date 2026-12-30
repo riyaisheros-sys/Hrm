@@ -3080,6 +3080,7 @@ export type Database = {
           id: string
           is_active: boolean
           name: string
+          nature: string | null
           sort_order: number
           updated_at: string
         }
@@ -3089,6 +3090,7 @@ export type Database = {
           id?: string
           is_active?: boolean
           name: string
+          nature?: string | null
           sort_order?: number
           updated_at?: string
         }
@@ -3098,6 +3100,7 @@ export type Database = {
           id?: string
           is_active?: boolean
           name?: string
+          nature?: string | null
           sort_order?: number
           updated_at?: string
         }
@@ -3107,6 +3110,71 @@ export type Database = {
             columns: ['created_by']
             isOneToOne: false
             referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+      task_template_users: {
+        Row: { template_id: string; user_id: string }
+        Insert: { template_id: string; user_id: string }
+        Update: { template_id?: string; user_id?: string }
+        Relationships: [
+          {
+            foreignKeyName: 'task_template_users_template_id_fkey'
+            columns: ['template_id']
+            isOneToOne: false
+            referencedRelation: 'task_templates'
+            referencedColumns: ['id']
+          },
+          {
+            foreignKeyName: 'task_template_users_user_id_fkey'
+            columns: ['user_id']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+        ]
+      }
+      task_templates: {
+        Row: {
+          category_id: string
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          is_active: boolean
+          sort_order: number
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          category_id: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          is_active?: boolean
+          sort_order?: number
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          category_id?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          is_active?: boolean
+          sort_order?: number
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'task_templates_category_id_fkey'
+            columns: ['category_id']
+            isOneToOne: false
+            referencedRelation: 'task_categories'
             referencedColumns: ['id']
           },
         ]
@@ -3769,6 +3837,8 @@ export type Database = {
       health_check: { Args: never; Returns: string }
       is_meeting_host: { Args: { p_meeting: string }; Returns: boolean }
       manager_candidate_ids: { Args: never; Returns: string[] }
+      set_task_template_users: { Args: { tid: string; uids: string[] }; Returns: undefined }
+      task_template_for_me: { Args: { tid: string }; Returns: boolean }
       is_meeting_invitee: { Args: { p_meeting: string }; Returns: boolean }
       my_permissions: { Args: never; Returns: string[] }
       my_allowed_fields: {

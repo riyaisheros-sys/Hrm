@@ -14,6 +14,7 @@ import { BreakRow } from './BreakRow'
 import { useAttendanceConfig } from '@/features/attendance/hooks'
 import { minimumMinutes, dayTimeline, nextSlot, addHours, slotLabelFromRange } from './util'
 import { useOpenTaskCount, useEffectiveCapacity } from '@/features/tasks/hooks'
+import { groupFitsType } from '@/features/tasks/taskMaster'
 import {
   useTaskCategories,
   useTasks,
@@ -385,8 +386,10 @@ function SlotFormModal({
     const group = groupOf(task.category_id)
     groupCount.set(group, (groupCount.get(group) ?? 0) + 1)
   }
+  // Groups sit under a task type (task master); a chosen type narrows them.
   const groups = [
     ...categories
+      .filter((c) => !natureView || groupIds.includes(c.id) || groupFitsType(c.nature, natureView))
       .map((c) => ({ id: c.id, name: c.name }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     ...(groupCount.has(NO_GROUP) ? [{ id: NO_GROUP, name: 'No group' }] : []),

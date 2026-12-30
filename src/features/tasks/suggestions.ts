@@ -15,6 +15,10 @@ export type TaskSuggestion = {
   people: string[]
   open: number
   total: number
+  /** Task-master entries only: who the task is for ("everyone" or names). */
+  forWhom?: string
+  /** Task-master entries only: users the task is for (empty = everyone). */
+  userIds?: string[]
 }
 
 const key = (title: string) => title.trim().replace(/\s+/g, ' ').toLowerCase()

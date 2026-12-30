@@ -95,6 +95,13 @@ const KINDS: Array<SimpleMaster | LinkedMaster> = [
 
   // Tasks
   { kind: 'simple', value: 'task_categories', label: 'Task Groups', module: 'Tasks' },
+  {
+    kind: 'linked',
+    module: 'Tasks',
+    label: 'Task Types & Task master',
+    href: '/admin/task-master',
+    note: 'New / Routine → task groups → tasks → who sees each task',
+  },
   { kind: 'linked', module: 'Tasks', label: 'Tasks', href: '/tasks' },
   {
     kind: 'linked',

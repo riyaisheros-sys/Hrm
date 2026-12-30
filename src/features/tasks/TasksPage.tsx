@@ -79,7 +79,8 @@ import { Table, Tbody, Td, Th, Thead } from '@/components/ui/Table'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { cn } from '@/lib/cn'
 import { TaskSuggestionList } from './TaskSuggestionList'
-import { taskNamesPerGroup, taskSuggestions } from './suggestions'
+import { taskNamesPerGroup, taskSuggestions, type TaskSuggestion } from './suggestions'
+import { groupFitsType, useTaskTemplates } from './taskMaster'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { getTaskDelay, type TaskDelayState } from './delay'
 import { ModulePolicyLink } from '@/features/policy/PolicyParts'
@@ -607,11 +608,16 @@ export function TasksPage() {
             className="h-9"
           >
             <option value="">All groups</option>
-            {taskGroups.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.name}
-              </option>
-            ))}
+            {taskGroups
+              .filter(
+                (g) =>
+                  !natureFilter || g.id === groupFilter || groupFitsType(g.nature, natureFilter),
+              )
+              .map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
             <option value="__none">No group</option>
           </Select>
         </div>
@@ -956,6 +962,38 @@ function NewTaskModal({
     () => taskSuggestions(allTasks, categoryId, pickedSuggestion ? '' : title),
     [allTasks, categoryId, title, pickedSuggestion],
   )
+  // Task master (Centralized Masters): groups sit under a task type and hold
+  // the tasks defined for them; each person only gets the tasks meant for them
+  // (the database returns only those; managers get all, with who they are for).
+  const { data: master } = useTaskTemplates()
+  const groupOptions = categories.filter((c) => groupFitsType(c.nature, nature))
+  const masterCount = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const t of master?.templates ?? []) {
+      if (t.is_active) counts.set(t.category_id, (counts.get(t.category_id) ?? 0) + 1)
+    }
+    return counts
+  }, [master])
+  const masterSuggestions = useMemo((): TaskSuggestion[] => {
+    const q = pickedSuggestion ? '' : title.trim().toLowerCase()
+    const nameOf = new Map(users.map((u) => [u.id, u.full_name || u.email]))
+    return (master?.templates ?? [])
+      .filter((t) => t.is_active && t.category_id === categoryId)
+      .filter((t) => !q || t.title.toLowerCase().includes(q))
+      .map((t) => ({
+        title: t.title,
+        description: t.description,
+        nature,
+        people: [],
+        open: 0,
+        total: 0,
+        userIds: t.userIds,
+        forWhom: t.userIds.length
+          ? t.userIds.map((id) => nameOf.get(id) ?? 'someone').join(', ')
+          : 'everyone',
+      }))
+  }, [master, categoryId, title, pickedSuggestion, users, nature])
+  const usingMaster = !!categoryId && (masterCount.get(categoryId) ?? 0) > 0
 
   const sortedUsers = useMemo(
     () =>
@@ -1028,7 +1066,19 @@ function NewTaskModal({
         {/* Client (28 Dec): type first, then the group, then the task, with the
             group's existing tasks offered underneath as in Planning. */}
         <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
-          <TaskNaturePicker value={nature} onChange={setNature} idPrefix="task" />
+          <TaskNaturePicker
+            value={nature}
+            onChange={(next) => {
+              setNature(next)
+              // A group under the other task type no longer fits: pick again.
+              const current = categories.find((c) => c.id === categoryId)
+              if (current && !groupFitsType(current.nature, next)) {
+                setCategoryId('')
+                setPickedSuggestion(false)
+              }
+            }}
+            idPrefix="task"
+          />
           <div>
             <Label htmlFor="task-category">Task Group *</Label>
             <Select
@@ -1039,20 +1089,30 @@ function NewTaskModal({
               required
             >
               <option value="">Select a group…</option>
-              {categories
+              {groupOptions
                 .slice()
                 .sort((a, b) => a.name.localeCompare(b.name))
-                .map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                    {namesPerGroup.get(category.id) ? ` (${namesPerGroup.get(category.id)})` : ''}
-                  </option>
-                ))}
+                .map((category) => {
+                  const count = masterCount.get(category.id) || namesPerGroup.get(category.id)
+                  return (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                      {count ? ` (${count})` : ''}
+                    </option>
+                  )
+                })}
             </Select>
-            {categories.length === 0 && (
+            {categories.length === 0 ? (
               <p className="mt-1 text-xs text-amber-600">
                 No task groups yet — ask an admin to create one in Masters.
               </p>
+            ) : (
+              groupOptions.length === 0 && (
+                <p className="mt-1 text-xs text-amber-600" data-testid="task-no-groups-for-type">
+                  No task groups under {nature === 'routine' ? 'Routine' : 'New'} tasks yet — set
+                  them up in Centralized Masters → Task master.
+                </p>
+              )
             )}
           </div>
           <div>
@@ -1072,13 +1132,21 @@ function NewTaskModal({
           {categoryId && (
             <TaskSuggestionList
               groupName={categories.find((c) => c.id === categoryId)?.name ?? 'this group'}
-              suggestions={suggestions}
+              fromMaster={usingMaster}
+              suggestions={usingMaster ? masterSuggestions : suggestions}
               typed={!!title.trim() && !pickedSuggestion}
               selectedTitle={title}
               onPick={(sug) => {
                 setTitle(sug.title)
                 setPickedSuggestion(true)
                 if (!description.trim() && sug.description) setDescription(sug.description)
+                // A task meant for particular people: tick them when nobody is
+                // picked yet (only people this user may assign to).
+                if (canAssign && assigneeIds.size === 0 && sug.userIds?.length) {
+                  const allowed = new Set(users.map((u) => u.id))
+                  const ids = sug.userIds.filter((id) => allowed.has(id))
+                  if (ids.length) setAssigneeIds(new Set(ids))
+                }
               }}
             />
           )}
@@ -1304,7 +1372,7 @@ function EditTaskModal({
             >
               <option value="">— None —</option>
               {categories
-                .slice()
+                .filter((c) => c.id === categoryId || groupFitsType(c.nature, nature))
                 .sort((a, b) => a.name.localeCompare(b.name))
                 .map((c) => (
                   <option key={c.id} value={c.id}>
