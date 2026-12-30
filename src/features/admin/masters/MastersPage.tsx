@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import {
+  ArrowLeft,
   Download,
   GripVertical,
   Pencil,
@@ -289,13 +290,27 @@ const MASTER_COLS = [
   { id: 'actions', label: 'Actions' },
 ]
 
+/**
+ * Client ask (29 Dec): when a master is opened to add or edit, show only that
+ * master and hide the other modules; refreshing (or "All masters") brings the
+ * full list back. The open master is kept in memory only, so a refresh or the
+ * sidebar link always starts on the full list.
+ */
 export function MastersPage() {
+  const { key } = useLocation()
+  return <MastersView key={key} />
+}
+
+function MastersView() {
   // ?kind=recognition_awards opens that master directly (links from modules).
   const [searchParams] = useSearchParams()
-  const [kind, setKind] = useState<MasterKind>(() => {
-    const asked = searchParams.get('kind')
-    return SIMPLE_KINDS.some((k) => k.value === asked) ? (asked as MasterKind) : 'task_categories'
-  })
+  const askedKind = searchParams.get('kind')
+  const askedValid = SIMPLE_KINDS.some((k) => k.value === askedKind)
+  const [kind, setKind] = useState<MasterKind>(
+    askedValid ? (askedKind as MasterKind) : 'task_categories',
+  )
+  // false = the full list of modules; true = only the chosen master.
+  const [focused, setFocused] = useState(askedValid)
   const [search, setSearch] = useState('')
   const [editing, setEditing] = useState<MasterItem | null>(null)
   const [name, setName] = useState('')
@@ -313,7 +328,9 @@ export function MastersPage() {
     () => items.filter((item) => item.name.toLowerCase().includes(search.toLowerCase())),
     [items, search],
   )
-  const kindLabel = SIMPLE_KINDS.find((k) => k.value === kind)?.label ?? 'this master'
+  const kindMeta = SIMPLE_KINDS.find((k) => k.value === kind)
+  const kindLabel = kindMeta?.label ?? 'this master'
+  const shownAudit = focused ? audit.filter((entry) => entry.master_type === kind) : audit
   const [pending, setPending] = useState<PendingChange | null>(null)
   const [applying, setApplying] = useState(false)
   const dirty = editing ? name.trim() !== editing.name : name.trim() !== ''
@@ -347,17 +364,31 @@ export function MastersPage() {
     }
   }
 
+  function scrollToTop() {
+    document.querySelector('[data-testid="app-main"]')?.scrollTo({ top: 0 })
+  }
+
   function applyKind(next: MasterKind) {
     setKind(next)
     setEditing(null)
     setName('')
+    setSearch('')
+    setFocused(true)
+    scrollToTop()
   }
 
-  /** Switching masters with a half-typed name asks before throwing it away. */
-  function switchKind(next: MasterKind) {
-    if (next === kind) return
+  function showAllMasters() {
+    setEditing(null)
+    setName('')
+    setSearch('')
+    setFocused(false)
+    scrollToTop()
+  }
+
+  /** Leaving a master with a half-typed name asks before throwing it away. */
+  function leaveMaster(after: () => void, verb: string) {
     if (!dirty) {
-      applyKind(next)
+      after()
       return
     }
     setPending({
@@ -366,17 +397,25 @@ export function MastersPage() {
         <p>
           You have an unsaved {editing ? 'edit' : 'new entry'}{' '}
           <span className="font-semibold text-slate-900">{name.trim()}</span> in {kindLabel}. Save
-          it before switching?
+          it before {verb}?
         </p>
       ),
       confirmLabel: 'Save',
       run: async () => {
         await save.mutateAsync(saveNamePayload())
         toast.success(editing ? 'Master updated' : 'Master added')
-        applyKind(next)
+        after()
       },
-      discard: () => applyKind(next),
+      discard: after,
     })
+  }
+
+  function switchKind(next: MasterKind) {
+    if (next === kind) {
+      if (!focused) applyKind(next)
+      return
+    }
+    leaveMaster(() => applyKind(next), 'switching')
   }
 
   function downloadBackup() {
@@ -443,345 +482,373 @@ export function MastersPage() {
         title="Centralized Masters"
         description="Add, edit, delete, search, order, activate, import, export and audit master data from one place."
         actions={
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={downloadBackup}>
-              <Download className="size-4" /> Export / Backup
-            </Button>
-            <Button variant="outline" onClick={() => importRef.current?.click()}>
-              <Upload className="size-4" /> Import / Restore
-            </Button>
-            <input
-              ref={importRef}
-              type="file"
-              accept="application/json,.json"
-              className="hidden"
-              onChange={async (event) => {
-                const file = event.target.files?.[0]
-                if (!file) return
-                try {
-                  await stageRestore(file)
-                } catch (error) {
-                  toast.error('Restore failed', (error as Error).message)
-                }
-                event.target.value = ''
-              }}
-            />
-          </div>
+          focused && (
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={downloadBackup}>
+                <Download className="size-4" /> Export / Backup
+              </Button>
+              <Button variant="outline" onClick={() => importRef.current?.click()}>
+                <Upload className="size-4" /> Import / Restore
+              </Button>
+              <input
+                ref={importRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={async (event) => {
+                  const file = event.target.files?.[0]
+                  if (!file) return
+                  try {
+                    await stageRestore(file)
+                  } catch (error) {
+                    toast.error('Restore failed', (error as Error).message)
+                  }
+                  event.target.value = ''
+                }}
+              />
+            </div>
+          )
         }
       />
 
-      <HeadingColourCard />
+      {!focused && <HeadingColourCard />}
 
-      <div
-        data-testid="master-module-map"
-        className="mb-4 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs sm:grid-cols-2 lg:grid-cols-3"
-      >
-        {MODULES.map((mod) => {
-          const children = KINDS.filter((k) => k.module === mod)
-          return (
-            <div
-              key={mod}
-              data-testid={`master-module-${mod.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
-            >
-              <div className="mb-1 font-semibold tracking-wide text-slate-500 uppercase">{mod}</div>
-              <ul className="space-y-1">
-                {children.map((child) =>
-                  child.kind === 'simple' ? (
-                    <li key={child.value}>
-                      <button
-                        type="button"
-                        data-testid={`master-pill-${child.value}`}
-                        onClick={() => switchKind(child.value)}
-                        className={
-                          'w-full rounded-md border px-2 py-1 text-left ' +
-                          (kind === child.value
-                            ? 'border-brand-400 bg-brand-100 text-brand-800'
-                            : 'hover:border-brand-300 hover:text-brand-700 border-slate-200 bg-white text-slate-700')
-                        }
-                      >
-                        <span className="font-medium">{child.label}</span>
-                        <span className="float-right text-slate-400">edit inline ↓</span>
-                      </button>
-                    </li>
-                  ) : (
-                    <li key={`${mod}-${child.label}`}>
-                      <Link
-                        to={child.href}
-                        data-testid={`master-link-${child.label.toLowerCase().replace(/\s+/g, '-')}`}
-                        className="hover:border-brand-300 hover:text-brand-700 block w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-slate-700"
-                      >
-                        <span className="font-medium">{child.label}</span>
-                        <span className="float-right text-slate-400">open manager →</span>
-                        {child.note && (
-                          <div className="text-[10px] text-slate-400">{child.note}</div>
-                        )}
-                      </Link>
-                    </li>
-                  ),
-                )}
-              </ul>
-            </div>
-          )
-        })}
-      </div>
-
-      <div className="mb-4 grid gap-3 md:grid-cols-[240px_1fr]">
-        <Select
-          data-testid="master-kind-select"
-          value={kind}
-          onChange={(event) => switchKind(event.target.value as MasterKind)}
+      {!focused && (
+        <div
+          data-testid="master-module-map"
+          className="mb-4 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs sm:grid-cols-2 lg:grid-cols-3"
         >
-          {MODULES.filter((mod) => SIMPLE_KINDS.some((k) => k.module === mod)).map((mod) => (
-            <optgroup key={mod} label={mod}>
-              {SIMPLE_KINDS.filter((k) => k.module === mod).map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </Select>
-        <Input
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search this master…"
-        />
-      </div>
-
-      <Card className="mb-4">
-        <CardBody>
-          <form
-            className="flex gap-2"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (!name.trim()) return
-              setPending({
-                title: editing ? 'Save changes' : 'Add to master',
-                message: editing ? (
-                  <p>
-                    Rename <span className="font-semibold text-slate-900">{editing.name}</span> to{' '}
-                    <span className="font-semibold text-slate-900">{name.trim()}</span> in{' '}
-                    {kindLabel}?
-                  </p>
-                ) : (
-                  <p>
-                    Add <span className="font-semibold text-slate-900">{name.trim()}</span> to{' '}
-                    {kindLabel}?
-                  </p>
-                ),
-                confirmLabel: 'Save',
-                run: async () => {
-                  await save.mutateAsync(saveNamePayload())
-                  toast.success(editing ? 'Master updated' : 'Master added')
-                  setEditing(null)
-                  setName('')
-                },
-              })
-            }}
-          >
-            <Input
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="Required name"
-              required
-            />
-            <Button type="submit" loading={save.isPending}>
-              <Plus className="size-4" /> {editing ? 'Save' : 'Add'}
-            </Button>
-            {editing && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setEditing(null)
-                  setName('')
-                }}
-              >
-                <RotateCcw className="size-4" /> Cancel
-              </Button>
-            )}
-          </form>
-        </CardBody>
-      </Card>
-
-      <ColumnChips config={colConfig} title="Display headings" testid="masters-chips" />
-
-      <Table data-testid="masters-table">
-        <Thead>
-          <tr>
-            {colConfig.visible.map((c) => {
-              const color = colConfig.headingColorOf(c.id)
-              return (
-                <Th
-                  key={c.id}
-                  className={c.id === 'actions' ? 'text-right' : undefined}
-                  style={color ? { color } : undefined}
-                >
-                  {c.label}
-                </Th>
-              )
-            })}
-          </tr>
-        </Thead>
-        <Tbody>
-          {filtered.map((item) => {
-            const cells: Record<string, ReactNode> = {
-              sequence: (
-                <Td key="sequence">
-                  <span className="flex items-center gap-2">
-                    <GripVertical className="size-4 text-slate-400" />
-                    <Input
-                      key={`${item.id}-${item.sort_order}`}
-                      aria-label={`Sequence for ${item.name}`}
-                      type="number"
-                      min={1}
-                      defaultValue={item.sort_order}
-                      className="h-8 w-20"
-                      onClick={(event) => event.stopPropagation()}
-                      onBlur={(event) => {
-                        const next = Number(event.target.value)
-                        if (!Number.isInteger(next) || next < 1 || next === item.sort_order) {
-                          event.target.value = String(item.sort_order)
-                          return
-                        }
-                        const field = event.target
-                        setPending({
-                          title: 'Change sequence',
-                          message: (
-                            <p>
-                              Change the sequence of{' '}
-                              <span className="font-semibold text-slate-900">{item.name}</span> from{' '}
-                              {item.sort_order} to {next}?
-                            </p>
-                          ),
-                          confirmLabel: 'Save',
-                          run: async () => {
-                            await save.mutateAsync({ ...item, sort_order: next })
-                            toast.success('Sequence updated')
-                          },
-                          onCancel: () => {
-                            field.value = String(item.sort_order)
-                          },
-                        })
-                      }}
-                    />
-                  </span>
-                </Td>
-              ),
-              name: (
-                <Td key="name" className="font-medium">
-                  {item.name}
-                </Td>
-              ),
-              status: (
-                <Td key="status">
-                  <button
-                    aria-label={`Toggle status of ${item.name}`}
-                    onClick={() =>
-                      setPending({
-                        title: item.is_active ? 'Deactivate item' : 'Activate item',
-                        message: (
-                          <p>
-                            Mark <span className="font-semibold text-slate-900">{item.name}</span>{' '}
-                            as {item.is_active ? 'Inactive' : 'Active'}?
-                            {item.is_active &&
-                              ' It will stop appearing in dropdowns until it is activated again.'}
-                          </p>
-                        ),
-                        confirmLabel: 'Save',
-                        run: async () => {
-                          await save.mutateAsync({ ...item, is_active: !item.is_active })
-                          toast.success(item.is_active ? 'Marked inactive' : 'Marked active')
-                        },
-                      })
-                    }
-                  >
-                    <Badge tone={item.is_active ? 'green' : 'slate'}>
-                      {item.is_active ? 'Active' : 'Inactive'}
-                    </Badge>
-                  </button>
-                </Td>
-              ),
-              actions: (
-                <Td key="actions">
-                  <div className="flex justify-end gap-2">
-                    <button
-                      onClick={() => {
-                        setEditing(item)
-                        setName(item.name)
-                      }}
-                      aria-label={`Edit ${item.name}`}
-                    >
-                      <Pencil className="size-4" />
-                    </button>
-                    <button
-                      onClick={() =>
-                        setPending({
-                          title: 'Delete item',
-                          message: (
-                            <p>
-                              Delete{' '}
-                              <span className="font-semibold text-slate-900">{item.name}</span> from{' '}
-                              {kindLabel}? This cannot be undone.
-                            </p>
-                          ),
-                          confirmLabel: 'Delete',
-                          danger: true,
-                          run: async () => {
-                            await remove.mutateAsync(item.id)
-                            toast.success('Master deleted')
-                          },
-                        })
-                      }
-                      aria-label={`Delete ${item.name}`}
-                      className="text-red-500"
-                    >
-                      <Trash2 className="size-4" />
-                    </button>
-                  </div>
-                </Td>
-              ),
-            }
+          {MODULES.map((mod) => {
+            const children = KINDS.filter((k) => k.module === mod)
             return (
-              <tr
-                key={item.id}
-                draggable
-                onDragStart={() => setDraggedId(item.id)}
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={() => {
-                  if (!draggedId || draggedId === item.id) return
-                  const next = [...items]
-                  const from = next.findIndex((entry) => entry.id === draggedId)
-                  const to = next.findIndex((entry) => entry.id === item.id)
-                  const [moved] = next.splice(from, 1)
-                  next.splice(to, 0, moved)
-                  setDraggedId(null)
+              <div
+                key={mod}
+                data-testid={`master-module-${mod.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+              >
+                <div className="mb-1 font-semibold tracking-wide text-slate-500 uppercase">
+                  {mod}
+                </div>
+                <ul className="space-y-1">
+                  {children.map((child) =>
+                    child.kind === 'simple' ? (
+                      <li key={child.value}>
+                        <button
+                          type="button"
+                          data-testid={`master-pill-${child.value}`}
+                          onClick={() => switchKind(child.value)}
+                          className="hover:border-brand-300 hover:text-brand-700 w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-left text-slate-700"
+                        >
+                          <span className="font-medium">{child.label}</span>
+                          <span className="float-right text-slate-400">edit inline →</span>
+                        </button>
+                      </li>
+                    ) : (
+                      <li key={`${mod}-${child.label}`}>
+                        <Link
+                          to={child.href}
+                          data-testid={`master-link-${child.label.toLowerCase().replace(/\s+/g, '-')}`}
+                          className="hover:border-brand-300 hover:text-brand-700 block w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-slate-700"
+                        >
+                          <span className="font-medium">{child.label}</span>
+                          <span className="float-right text-slate-400">open manager →</span>
+                          {child.note && (
+                            <div className="text-[10px] text-slate-400">{child.note}</div>
+                          )}
+                        </Link>
+                      </li>
+                    ),
+                  )}
+                </ul>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {focused && (
+        <>
+          <div data-testid="master-focus-bar" className="mb-3 flex flex-wrap items-center gap-3">
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="master-back"
+              onClick={() => leaveMaster(showAllMasters, 'going back')}
+            >
+              <ArrowLeft className="size-4" /> All masters
+            </Button>
+            <div className="text-sm">
+              <span className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                {kindMeta?.module}
+              </span>
+              <span className="mx-1.5 text-slate-300">/</span>
+              <span className="font-semibold text-slate-900" data-testid="master-focus-title">
+                {kindLabel}
+              </span>
+            </div>
+          </div>
+
+          <div className="mb-4 grid gap-3 md:grid-cols-[240px_1fr]">
+            <Select
+              data-testid="master-kind-select"
+              value={kind}
+              onChange={(event) => switchKind(event.target.value as MasterKind)}
+            >
+              {MODULES.filter((mod) => SIMPLE_KINDS.some((k) => k.module === mod)).map((mod) => (
+                <optgroup key={mod} label={mod}>
+                  {SIMPLE_KINDS.filter((k) => k.module === mod).map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </Select>
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search this master…"
+            />
+          </div>
+
+          <Card className="mb-4">
+            <CardBody>
+              <form
+                className="flex gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  if (!name.trim()) return
                   setPending({
-                    title: 'Change sequence',
-                    message: (
+                    title: editing ? 'Save changes' : 'Add to master',
+                    message: editing ? (
                       <p>
-                        Move <span className="font-semibold text-slate-900">{moved.name}</span> to
-                        position {to + 1} in {kindLabel}?
+                        Rename <span className="font-semibold text-slate-900">{editing.name}</span>{' '}
+                        to <span className="font-semibold text-slate-900">{name.trim()}</span> in{' '}
+                        {kindLabel}?
+                      </p>
+                    ) : (
+                      <p>
+                        Add <span className="font-semibold text-slate-900">{name.trim()}</span> to{' '}
+                        {kindLabel}?
                       </p>
                     ),
                     confirmLabel: 'Save',
                     run: async () => {
-                      await reorder.mutateAsync(next)
-                      toast.success('Sequence updated')
+                      await save.mutateAsync(saveNamePayload())
+                      toast.success(editing ? 'Master updated' : 'Master added')
+                      setEditing(null)
+                      setName('')
                     },
                   })
                 }}
               >
-                {colConfig.visible.map((c) => cells[c.id])}
+                <Input
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Required name"
+                  required
+                />
+                <Button type="submit" loading={save.isPending}>
+                  <Plus className="size-4" /> {editing ? 'Save' : 'Add'}
+                </Button>
+                {editing && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setEditing(null)
+                      setName('')
+                    }}
+                  >
+                    <RotateCcw className="size-4" /> Cancel
+                  </Button>
+                )}
+              </form>
+            </CardBody>
+          </Card>
+
+          <ColumnChips config={colConfig} title="Display headings" testid="masters-chips" />
+
+          <Table data-testid="masters-table">
+            <Thead>
+              <tr>
+                {colConfig.visible.map((c) => {
+                  const color = colConfig.headingColorOf(c.id)
+                  return (
+                    <Th
+                      key={c.id}
+                      className={c.id === 'actions' ? 'text-right' : undefined}
+                      style={color ? { color } : undefined}
+                    >
+                      {c.label}
+                    </Th>
+                  )
+                })}
               </tr>
-            )
-          })}
-        </Tbody>
-      </Table>
+            </Thead>
+            <Tbody>
+              {filtered.map((item) => {
+                const cells: Record<string, ReactNode> = {
+                  sequence: (
+                    <Td key="sequence">
+                      <span className="flex items-center gap-2">
+                        <GripVertical className="size-4 text-slate-400" />
+                        <Input
+                          key={`${item.id}-${item.sort_order}`}
+                          aria-label={`Sequence for ${item.name}`}
+                          type="number"
+                          min={1}
+                          defaultValue={item.sort_order}
+                          className="h-8 w-20"
+                          onClick={(event) => event.stopPropagation()}
+                          onBlur={(event) => {
+                            const next = Number(event.target.value)
+                            if (!Number.isInteger(next) || next < 1 || next === item.sort_order) {
+                              event.target.value = String(item.sort_order)
+                              return
+                            }
+                            const field = event.target
+                            setPending({
+                              title: 'Change sequence',
+                              message: (
+                                <p>
+                                  Change the sequence of{' '}
+                                  <span className="font-semibold text-slate-900">{item.name}</span>{' '}
+                                  from {item.sort_order} to {next}?
+                                </p>
+                              ),
+                              confirmLabel: 'Save',
+                              run: async () => {
+                                await save.mutateAsync({ ...item, sort_order: next })
+                                toast.success('Sequence updated')
+                              },
+                              onCancel: () => {
+                                field.value = String(item.sort_order)
+                              },
+                            })
+                          }}
+                        />
+                      </span>
+                    </Td>
+                  ),
+                  name: (
+                    <Td key="name" className="font-medium">
+                      {item.name}
+                    </Td>
+                  ),
+                  status: (
+                    <Td key="status">
+                      <button
+                        aria-label={`Toggle status of ${item.name}`}
+                        onClick={() =>
+                          setPending({
+                            title: item.is_active ? 'Deactivate item' : 'Activate item',
+                            message: (
+                              <p>
+                                Mark{' '}
+                                <span className="font-semibold text-slate-900">{item.name}</span> as{' '}
+                                {item.is_active ? 'Inactive' : 'Active'}?
+                                {item.is_active &&
+                                  ' It will stop appearing in dropdowns until it is activated again.'}
+                              </p>
+                            ),
+                            confirmLabel: 'Save',
+                            run: async () => {
+                              await save.mutateAsync({ ...item, is_active: !item.is_active })
+                              toast.success(item.is_active ? 'Marked inactive' : 'Marked active')
+                            },
+                          })
+                        }
+                      >
+                        <Badge tone={item.is_active ? 'green' : 'slate'}>
+                          {item.is_active ? 'Active' : 'Inactive'}
+                        </Badge>
+                      </button>
+                    </Td>
+                  ),
+                  actions: (
+                    <Td key="actions">
+                      <div className="flex justify-end gap-2">
+                        <button
+                          onClick={() => {
+                            setEditing(item)
+                            setName(item.name)
+                          }}
+                          aria-label={`Edit ${item.name}`}
+                        >
+                          <Pencil className="size-4" />
+                        </button>
+                        <button
+                          onClick={() =>
+                            setPending({
+                              title: 'Delete item',
+                              message: (
+                                <p>
+                                  Delete{' '}
+                                  <span className="font-semibold text-slate-900">{item.name}</span>{' '}
+                                  from {kindLabel}? This cannot be undone.
+                                </p>
+                              ),
+                              confirmLabel: 'Delete',
+                              danger: true,
+                              run: async () => {
+                                await remove.mutateAsync(item.id)
+                                toast.success('Master deleted')
+                              },
+                            })
+                          }
+                          aria-label={`Delete ${item.name}`}
+                          className="text-red-500"
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
+                      </div>
+                    </Td>
+                  ),
+                }
+                return (
+                  <tr
+                    key={item.id}
+                    draggable
+                    onDragStart={() => setDraggedId(item.id)}
+                    onDragOver={(event) => event.preventDefault()}
+                    onDrop={() => {
+                      if (!draggedId || draggedId === item.id) return
+                      const next = [...items]
+                      const from = next.findIndex((entry) => entry.id === draggedId)
+                      const to = next.findIndex((entry) => entry.id === item.id)
+                      const [moved] = next.splice(from, 1)
+                      next.splice(to, 0, moved)
+                      setDraggedId(null)
+                      setPending({
+                        title: 'Change sequence',
+                        message: (
+                          <p>
+                            Move <span className="font-semibold text-slate-900">{moved.name}</span>{' '}
+                            to position {to + 1} in {kindLabel}?
+                          </p>
+                        ),
+                        confirmLabel: 'Save',
+                        run: async () => {
+                          await reorder.mutateAsync(next)
+                          toast.success('Sequence updated')
+                        },
+                      })
+                    }}
+                  >
+                    {colConfig.visible.map((c) => cells[c.id])}
+                  </tr>
+                )
+              })}
+            </Tbody>
+          </Table>
+        </>
+      )}
 
       <Card className="mt-6">
         <CardBody>
-          <h2 className="mb-3 font-semibold text-slate-900">Master Audit Trail</h2>
+          <h2 className="mb-3 font-semibold text-slate-900">
+            {focused ? `Audit Trail — ${kindLabel}` : 'Master Audit Trail'}
+          </h2>
           <div className="max-h-72 overflow-auto">
             <Table>
               <Thead>
@@ -793,7 +860,14 @@ export function MastersPage() {
                 </tr>
               </Thead>
               <Tbody>
-                {audit.map((entry) => (
+                {shownAudit.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="px-4 py-3 text-center text-xs text-slate-400">
+                      No changes recorded yet.
+                    </td>
+                  </tr>
+                )}
+                {shownAudit.map((entry) => (
                   <tr key={entry.id}>
                     <Td>{entry.changer?.full_name || entry.changer?.email || 'System'}</Td>
                     <Td>{formatDateTime(entry.changed_at)}</Td>
